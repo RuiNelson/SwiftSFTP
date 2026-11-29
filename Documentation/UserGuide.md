@@ -347,82 +347,51 @@ the username. An empty `.privateKeys([])` array stops the process.
 
 ## Host Key Verification
 
-The server's host key is verified right after the SSH handshake, inside the initializer. If the key does not match
-the configured acceptance settings, the initializer throws `HostKeyVerificationError.keyMismatch` (the host is known but
-presented a different key — a possible man-in-the-middle) or `HostKeyVerificationError.unknownHostKey` (no entry for
-the host).
+The initializer verifies the server's host key right after the SSH handshake, as `hostKeyAcceptance` says:
 
-### Accept any host key (development only)
+| `HostKeyAcceptance` | Accepts |
+|---------------------|---------|
+| `.publicKey(key)`, `.publicKeys(keys)` | These keys, as the host key of the server the client connects to |
+| `.loadKnownHostsFile(url)` | The keys an OpenSSH `known_hosts` file lists for the host |
+| `.loadKnownHostsString(lines)` | The keys `known_hosts` lines you store yourself list for the host |
+| `.acceptAny` | Any key. Development only: it leaves the connection open to man-in-the-middle attacks |
 
-```swift
-hostKeyAcceptance: .acceptAny
-```
+Another key throws `HostKeyVerificationError.keyMismatch`, a possible man-in-the-middle; a host with no accepted key
+throws `HostKeyVerificationError.unknownHostKey`.
 
-> **Warning:** Never use `.acceptAny` in production. It makes your connection vulnerable to man-in-the-middle attacks.
+### Pinning the server's key
 
-### Pin against a known_hosts file
-
-```swift
-hostKeyAcceptance: .loadKnownHostsFile(URL(filePath: "/Users/alice/.ssh/known_hosts"))
-```
-
-### Pin against a known_hosts string you manage yourself
-
-```swift
-let knownHostsContent: String = // … loaded from secure storage
-hostKeyAcceptance: .loadKnownHostsString(knownHostsContent)
-```
-
-### Pin against public keys
-
-Pass the server's key as a `PublicKey`, without a host field: it is accepted as the host key of the server the
-client connects to. `.publicKeys` accepts any of several, for example while the server rotates its key:
-
-```swift
-let trustedKey = try PublicKey(string: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB…")
-hostKeyAcceptance: .publicKey(trustedKey)
-hostKeyAcceptance: .publicKeys([currentKey, nextKey])
-```
-
-The keys must be of an algorithm OpenSSH defines, or the configuration is invalid
-(`SFTPClientInvalidConfig.invalidHostKeyFormat`). A server presenting another key fails with
-`HostKeyVerificationError.keyMismatch`. An empty `.publicKeys` list stops the process.
-
-### Obtaining a server's host key
-
-Use the static helper before you establish a full connection. It returns a `known_hosts` line, ready for
-`.loadKnownHostsString`:
-
-```swift
-let hostKeyLine = try await SFTPClient.getServerHostKey(
-    TCPLocation(hostname: "sftp.example.com", port: 2222)
-)
-print(hostKeyLine)
-// [sftp.example.com]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB...
-```
-
-Store the line securely and supply it via `.loadKnownHostsString(_:)` on subsequent connections. Several lines, one
-per host, can share one string.
-
-`getServerPublicKey` fetches the same key as a `PublicKey`, to inspect, to compare with a key from a trusted source,
-or to pin with `.publicKey`:
-
-```swift
-let hostKey = try await SFTPClient.getServerPublicKey(TCPLocation(hostname: "sftp.example.com", port: 2222))
-hostKey.algorithm == AsymmetricCryptography.EdDSA.Ed25519.self // true for this server
-hostKey.validForSSHAuth                                       // whether OpenSSH accepts the key
-hostKey == trustedKey                                         // whether it is the key you expect
-```
-
-Neither helper authenticates the server: on a first connection, confirm the key out of band before trusting it.
-
-The host field is `TCPLocation.knownHostsFormat`: the bare host for port 22, `[host]:port` otherwise. To turn a key
-stored without its host (`algorithm base64`, as SwiftSFTP 3 returned it) into a line, prefix it with that field:
+Fetch the key on the first connection, confirm it out of band (for example against the fingerprint the server's
+administrator gives you), and store it. `PublicKey` is `LosslessStringConvertible`, so it stores as its OpenSSH string:
 
 ```swift
 let location = TCPLocation(hostname: "sftp.example.com", port: 2222)
-hostKeyAcceptance: .loadKnownHostsString("\(location.knownHostsFormat) \(storedKey)")
+
+// First connection
+let hostKey = try await SFTPClient.getServerPublicKey(location)
+let storedKey = hostKey.description // "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB…"
+
+// Every connection
+hostKeyAcceptance: .publicKey(try PublicKey(string: storedKey))
 ```
+
+`.publicKeys([currentKey, nextKey])` accepts any of several keys, for example while the server rotates its key; an
+empty list stops the process. Keys of an algorithm OpenSSH does not define make the configuration invalid
+(`SFTPClientInvalidConfig.invalidHostKeyFormat`).
+
+### `known_hosts` lines
+
+`getServerHostKey` fetches the same key as a `known_hosts` line, ready for `.loadKnownHostsString`. Several lines, one
+per host, can share one string:
+
+```swift
+let line = try await SFTPClient.getServerHostKey(location)
+// [sftp.example.com]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB…
+hostKeyAcceptance: .loadKnownHostsString(line)
+```
+
+The host field is `TCPLocation.knownHostsFormat`: the bare host for port 22, `[host]:port` otherwise. A line matches
+only that host and port.
 
 ---
 
