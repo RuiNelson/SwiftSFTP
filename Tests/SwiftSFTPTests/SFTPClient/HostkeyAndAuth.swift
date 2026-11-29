@@ -205,7 +205,36 @@ struct SFTPClientHostkeyAndAuth {
         #expect(key.isValid_HostKey)
     }
 
+    @Test("getServerPublicKey returns the key getServerHostKey reports")
+    func getServerPublicKeyMatchesHostKey() async throws {
+        let location = TCPLocation(hostname: TS.hostname, port: TS.port)
+        let line = try await retryingTransientConnectionFailure {
+            try await SFTPClient.getServerHostKey(location, timeOut: 10.0)
+        }
+        let key = try await retryingTransientConnectionFailure {
+            try await SFTPClient.getServerPublicKey(location, timeOut: 10.0)
+        }
+        let swarmKey = try await retryingTransientConnectionFailure {
+            try await SFTPSwarm.getServerPublicKey(location, timeOut: 10.0)
+        }
+        let keyFields = line.split(separator: " ").dropFirst().joined(separator: " ")
+        #expect(try key == PublicKey(string: keyFields))
+        #expect(try key.encode(format: .openSSH) == keyFields)
+        #expect(swarmKey == key)
+        #expect(key.validForSSHAuth)
+    }
+
     #if os(macOS) || os(Linux) || os(FreeBSD) || os(Windows)
+        @Test("getServerPublicKey with a negative timeout stops the process")
+        func getServerPublicKeyInvalidTimeout() async {
+            await #expect(processExitsWith: .failure) {
+                _ = try? await SFTPClient.getServerPublicKey(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    timeOut: -1
+                )
+            }
+        }
+
         @Test("getServerHostKey with a negative timeout stops the process")
         func getServerHostKeyInvalidTimeout() async {
             await #expect(processExitsWith: .failure) {
@@ -321,6 +350,81 @@ struct SFTPClientHostkeyAndAuth {
 
         try await expectLoginRejects(HostKeyVerificationError.unknownHostKey) {
             try await makeClient(hostKeyAcceptance: .loadKnownHostsString("other-host.example.com \(shortKey)"))
+        }
+    }
+
+    @Test("publicKey and publicKeys accept the server's key")
+    func publicKeyAccepts() async throws {
+        let serverKey = try await retryingTransientConnectionFailure {
+            try await SFTPClient.getServerPublicKey(TCPLocation(hostname: TS.hostname, port: TS.port), timeOut: 10.0)
+        }
+        let otherKey = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair().publicKey
+
+        for acceptance in [HostKeyAcceptance.publicKey(serverKey), .publicKeys([otherKey, serverKey])] {
+            let client = try await loginWithRetry {
+                try await makeClient(hostKeyAcceptance: acceptance)
+            }
+            #expect(!client.closed)
+            try await client.close()
+        }
+    }
+
+    @Test("publicKey and publicKeys reject another key")
+    func publicKeyRejectsWrongKey() async throws {
+        let otherKey = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair().publicKey
+        let anotherKey = try AsymmetricCryptography.ECDSA.P256.generateKeyPair().publicKey
+
+        try await expectLoginRejects(HostKeyVerificationError.keyMismatch) {
+            try await makeClient(hostKeyAcceptance: .publicKey(otherKey))
+        }
+        try await expectLoginRejects(HostKeyVerificationError.keyMismatch) {
+            try await makeClient(hostKeyAcceptance: .publicKeys([otherKey, anotherKey]))
+        }
+    }
+
+    @Test("preflight rejects a public key of an algorithm OpenSSH does not define")
+    func preflightRejectsNonSSHPublicKey() throws {
+        let ed448Key = try AsymmetricCryptography.EdDSA.Ed448.generateKeyPair().publicKey
+        let ed25519Key = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair().publicKey
+
+        for acceptance in [HostKeyAcceptance.publicKey(ed448Key), .publicKeys([ed25519Key, ed448Key])] {
+            let error = #expect(throws: SFTPClientInvalidConfig.self) {
+                try SFTPClient.preflightConfigurationCheck(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    hostKeyAcceptance: acceptance,
+                    authentication: UserAuthentication(name: "x", auth: .password("x"))
+                )
+            }
+            guard case let .invalidHostKeyFormat(underlying) = error else {
+                Issue.record("Expected invalidHostKeyFormat, got \(String(describing: error))")
+                continue
+            }
+            #expect(underlying as? AsymmetricCryptographyError == .unsupportedPublicKeyFormat(
+                .openSSH,
+                AsymmetricCryptography.EdDSA.Ed448.self
+            ))
+        }
+    }
+
+    #if os(macOS) || os(Linux) || os(FreeBSD) || os(Windows)
+        @Test("an empty publicKeys list stops the process")
+        func emptyPublicKeysStops() async {
+            await #expect(processExitsWith: .failure) {
+                try? SFTPClient.preflightConfigurationCheck(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    hostKeyAcceptance: .publicKeys([]),
+                    authentication: UserAuthentication(name: "x", auth: .password("x"))
+                )
+            }
+        }
+    #endif
+
+    @Test("publicKey acceptance survives a Codable round trip")
+    func publicKeyAcceptanceCodable() throws {
+        let key = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair().publicKey
+        for acceptance in [HostKeyAcceptance.publicKey(key), .publicKeys([key])] {
+            let data = try JSONEncoder().encode(acceptance)
+            #expect(try JSONDecoder().decode(HostKeyAcceptance.self, from: data) == acceptance)
         }
     }
 

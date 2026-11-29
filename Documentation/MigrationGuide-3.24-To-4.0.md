@@ -30,8 +30,8 @@ lists every source-breaking change and every change in runtime behaviour, with w
 | `AsymmetricKeyType`, the keys' `type`, `keyTypeMismatch` | Removed; the keys' `algorithm` is an `AsymmetricAlgorithm` type, and `algorithmMismatch` |
 | `SFTPClientInvalidConfig.authenticationFailed(_:)` | `UserAuthenticationError` |
 | File sizes, byte counts, and offsets as `Int64` (`TransferProgress`, `directorySize`, `set(size:)`, `upTo:`, `createZeros(length:)`) | `FileSize` and `FileOffset`, both `UInt64` |
-| `getServerHostKey(openSocketIn:timeOut:shortHandForm:)` | `getServerHostKey(_:timeOut:)`, always a `known_hosts` line |
-| `HostKeyAcceptance.shortHandAcceptedKeys(_:)` | `.loadKnownHostsString(_:)` with lines built from `TCPLocation.knownHostsFormat` |
+| `getServerHostKey(openSocketIn:timeOut:shortHandForm:)` | `getServerHostKey(_:timeOut:)`, always a `known_hosts` line; `getServerPublicKey(_:timeOut:)` for the key alone, as a `PublicKey` |
+| `HostKeyAcceptance.shortHandAcceptedKeys(_:)` | `.publicKeys(_:)`, with each stored key read by `PublicKey(_:)` |
 | `.loadFromFile(file:)`, `.loadFromFileString(file:)` | `.loadKnownHostsFile(_:)`, `.loadKnownHostsString(_:)` |
 
 ## Updating the dependency
@@ -367,27 +367,30 @@ Keys are read, decrypted, and checked when you create the `PrivateKey`, not at l
   initializer throw `SFTPClientInvalidConfig.invalidPrivateKey`; 3.24 skipped it at login.
 - `UserAuthentication` encodes a key as its DER bytes, unencrypted. Data encoded by 3.24 does not decode.
 
-## Host keys are `known_hosts` lines
+## Host keys are `PublicKey` values or `known_hosts` lines
 
-The shorthand host key form, `algorithm base64` without a host, is gone, and the `HostKeyAcceptance` cases are
-renamed:
+A host key in the shorthand form, `algorithm base64` without a host, is a public key in its OpenSSH encoding, so 4.0
+holds it as a `PublicKey`. `PublicKey` is `LosslessStringConvertible`: `PublicKey(storedKey)` reads the string, and
+`key.description` writes it in the same `algorithm base64` form, for the algorithms OpenSSH defines.
 
 | 3.24 | 4.0 |
 |------|-----|
-| `getServerHostKey(openSocketIn:timeOut:shortHandForm:)` | `getServerHostKey(_:timeOut:)`, always a `known_hosts` line |
-| `.shortHandAcceptedKeys(keys)` | `.loadKnownHostsString(_:)`, with each key prefixed by `TCPLocation.knownHostsFormat` |
+| `getServerHostKey(openSocketIn:timeOut:shortHandForm: true)` | `getServerPublicKey(_:timeOut:)`, returning a `PublicKey` |
+| `getServerHostKey(openSocketIn:timeOut:shortHandForm: false)` | `getServerHostKey(_:timeOut:)`, returning a `known_hosts` line |
+| `.shortHandAcceptedKeys(keys)` | `.publicKeys(_:)`, or `.publicKey(_:)` for one key |
 | `.loadFromFile(file:)` | `.loadKnownHostsFile(_:)` |
 | `.loadFromFileString(file:)` | `.loadKnownHostsString(_:)` |
-| `String.isValid_ShortHandHostKey` | Removed; check the line you build with `isValid_HostKey` |
+| `String.isValid_ShortHandHostKey` | `PublicKey(_:) != nil`, and the key's `validForSSHAuth` |
 
-- `getServerHostKey` takes the location without a label and loses `shortHandForm`. It always returns the full
+- `getServerHostKey` takes the location without a label and loses `shortHandForm`: it always returns the full
   `known_hosts` line, `host algorithm base64`, as `shortHandForm: false` did. 3.24 defaulted to `true`, so a call that
-  omitted the argument now gets the host field too.
-- `TCPLocation.knownHostsFormat` is public: the host field of the line, the bare host for port 22 and `[host]:port`
-  otherwise. It was the internal `knownHostsHost`.
-
-Keys you stored in the shorthand form keep working once you prefix each with the host field of the location it belongs
-to:
+  omitted the argument now gets the host field too; call `getServerPublicKey` for the key alone.
+- `.publicKey(_:)` and `.publicKeys(_:)` accept the keys as the host key of the server the client connects to,
+  whatever its host and port, as `.shortHandAcceptedKeys` did. The keys must be of an algorithm OpenSSH defines, or
+  the configuration is invalid (`SFTPClientInvalidConfig.invalidHostKeyFormat`). An empty `.publicKeys` list stops the
+  process. A `switch` over `HostKeyAcceptance` needs the two new cases.
+- `TCPLocation.knownHostsFormat` is public: the host field of a `known_hosts` line, the bare host for port 22 and
+  `[host]:port` otherwise. It was the internal `knownHostsHost`.
 
 ```swift
 // Before
@@ -395,17 +398,26 @@ let storedKey = try await SFTPClient.getServerHostKey(openSocketIn: location)   
 hostKeyAcceptance: .shortHandAcceptedKeys([storedKey])
 
 // After
-let storedLine = try await SFTPClient.getServerHostKey(location)                 // "[host]:2222 ssh-ed25519 AAAA…"
-hostKeyAcceptance: .loadKnownHostsString(storedLine)
+let key = try await SFTPClient.getServerPublicKey(location)
+let storedKey = key.description                                                   // "ssh-ed25519 AAAA…", as before
+hostKeyAcceptance: .publicKey(key)
 
-// Keys stored by 3.24
-let lines = storedKeys.map { "\(location.knownHostsFormat) \($0)" }
-hostKeyAcceptance: .loadKnownHostsString(lines.joined(separator: "\n"))
+// Keys stored by 3.24, read as they are
+hostKeyAcceptance: .publicKeys(storedKeys.compactMap(PublicKey.init))
 ```
 
-Rewrite stored keys once, at the first launch of the new version, rather than at every connection, and use the
-location they were saved for: a key accepted for port 22 does not match the same host on port 2222. Check each
-rewritten line with `isValid_HostKey`.
+Keys stored by 3.24 need no rewriting. `PublicKey(_:)` returns `nil` for a key it cannot read, so `compactMap` drops
+it; check that the list is not empty before passing it, since an empty one stops the process. Use
+`PublicKey(string:)` instead to learn why a key was rejected.
+
+`PublicKey` does not support DSA, so an `ssh-dss` key does not read. To keep accepting one, turn it into a
+`known_hosts` line with the location it was saved for, and check the line with `isValid_HostKey`:
+
+```swift
+hostKeyAcceptance: .loadKnownHostsString("\(location.knownHostsFormat) \(storedDSAKey)")
+```
+
+A line accepted for port 22 does not match the same host on port 2222.
 
 `HostKeyAcceptance` is `Codable`, and its encoding names the case. A value encoded by 3.24 does not decode, unless it
 is `.acceptAny`; decode it yourself, or store the keys apart from it.
@@ -426,7 +438,7 @@ on key text. Parse the key instead: a key that parses is valid, and the error sa
 | the `password:` variants | The `passphrase:` initializers |
 
 `String.isValid_HostKey` stays; `isValid_ShortHandHostKey` is removed (see
-[Host keys are `known_hosts` lines](#host-keys-are-known_hosts-lines)).
+[Host keys are `PublicKey` values or `known_hosts` lines](#host-keys-are-publickey-values-or-known_hosts-lines)).
 
 ## Key algorithms are `AsymmetricAlgorithm` types
 
@@ -686,8 +698,9 @@ Mocks and other types conforming to `SFTPClientProtocol` must:
 - rename `contentsOfDirectory(path:recursive:)` to `listDirectory(path:recursive:)`;
 - take `size: FileSize?` instead of `size: Int64?` in `setAttributes(path:size:owner:date:permissions:)`;
 - declare `static func getServerHostKey(_:timeOut:)`, without the `openSocketIn` label and the `shortHandForm`
-  parameter, and return the
-  `known_hosts` line;
+  parameter, and return the `known_hosts` line;
+- add `static func getServerPublicKey(_:timeOut:) async throws -> PublicKey`, which can forward to
+  `SFTPClient.getServerPublicKey(_:timeOut:)`;
 - drop any `import Logging` they had only for the protocol;
 - implement `upload(from:to:resume:bufferSize:permissions:continuation:)` and
   `download(from:to:resume:bufferSize:continuation:)`, which used to be extension methods with these parameters and
@@ -735,9 +748,10 @@ sizes in `set(size:owner:date:permissions:)`, `createZeros(file:length:)`, and `
 12. Handle `ShellAgentError.channelClosedAfterFailure` by opening a new shell agent.
 13. Replace `Int64` with `FileSize` in progress callbacks, `directorySize` results, `set(size:)`, `upTo:`, and shell
     agent `length:` arguments, and check unsigned subtraction in your own progress arithmetic.
-14. Remove `openSocketIn:` and `shortHandForm:` from `getServerHostKey` calls; rename `.loadFromFile` to
-    `.loadKnownHostsFile` and `.loadFromFileString` to `.loadKnownHostsString`, and replace `.shortHandAcceptedKeys`
-    with `.loadKnownHostsString`, prefixing keys you stored in the shorthand form with `TCPLocation.knownHostsFormat`.
+14. Remove `openSocketIn:` from `getServerHostKey` calls, and replace `getServerHostKey(shortHandForm: true)` with
+    `getServerPublicKey`; rename `.loadFromFile` to `.loadKnownHostsFile` and `.loadFromFileString` to
+    `.loadKnownHostsString`; replace `.shortHandAcceptedKeys` with `.publicKeys`, reading the keys you stored with
+    `PublicKey(_:)`; handle `.publicKey` and `.publicKeys` in any `switch` over `HostKeyAcceptance`.
 15. Replace `multiUpload`, `multiDownload`, and `multiTune` with an `SFTPSwarm` and its `upload`, `download`,
     `autoTuneForUpload`, and `autoTuneForDownload`, passing `resume: true` for `.ifPossible` and `resume: false` for
     `.never` and `.discardingProgress`; sweep abandoned temporary files with `cleanupResumableUploads` and
@@ -745,6 +759,7 @@ sizes in `set(size:owner:date:permissions:)`, `createZeros(file:length:)`, and `
 16. Add `await` to `makeAsset` and `makePlayerItem`, rename `at:` to `path:`, `readAheadSize:` to `readAhead:`, and
     `stripeSize:` to `bufferSize:`; make AVFoundation assets from a swarm instead of a collection of clients.
 17. Handle `FileTransferErrors.transferAlreadyInProgress` in exhaustive `switch` statements, and implement
-    `upload(from:to:resume:bufferSize:permissions:continuation:)` and
-    `download(from:to:resume:bufferSize:continuation:)` in custom `SFTPClientProtocol` conformers.
+    `upload(from:to:resume:bufferSize:permissions:continuation:)`,
+    `download(from:to:resume:bufferSize:continuation:)`, and `getServerPublicKey(_:timeOut:)` in custom
+    `SFTPClientProtocol` conformers.
 18. Run your tests in a debug build: any remaining misuse stops at an assertion failure where it happens.

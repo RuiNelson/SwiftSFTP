@@ -80,6 +80,10 @@ final class FaultInjectingClient: SFTPClientProtocol {
         )
     }
 
+    static func getServerPublicKey(_ location: TCPLocation, timeOut: TimeInterval) async throws -> PublicKey {
+        try await SFTPClient.getServerPublicKey(location, timeOut: timeOut)
+    }
+
     // MARK: Connection
 
     func close() async throws {

@@ -152,7 +152,7 @@ These values stop the process in every build:
 
 | Where | Value |
 |------|------|
-| `loginTimeOut`, `operationsTimeOut`, `getServerHostKey(timeOut:)`, `timeout`, `teardownGracePeriod` | Zero, negative, or NaN. `.infinity` means no timeout |
+| `loginTimeOut`, `operationsTimeOut`, `getServerHostKey(timeOut:)`, `getServerPublicKey(timeOut:)`, `timeout`, `teardownGracePeriod` | Zero, negative, or NaN. `.infinity` means no timeout |
 | `setKeepAlive(every:)` | Zero, negative, NaN, or infinite (`nil` disables keepalives) |
 | Transfers | `bufferSize` or `chunkSize` below one; a local URL that is not a `file://` URL; a negative or non-finite `age` for `cleanupResumableUploads` or `cleanupResumableDownloads` |
 | `SFTPSwarm` | A negative `numberOfForksToCreate`; an empty client list, a client listed twice, or a swarm inside a swarm; a count below one for `increaseClients` or `decreaseClients`, or one that would leave no connection; a `stripeSize` below one |
@@ -191,7 +191,7 @@ Timeout rules differ by API:
 |-----|--------------|------------------------|
 | `loginTimeOut` at init | Positive, or `.infinity` | Pass `.infinity` |
 | `operationsTimeOut` at init | Positive, `nil`, or `.infinity` | Pass `nil` or `.infinity` (libssh2 default: no blocking-call timeout) |
-| `getServerHostKey(..., timeOut:)` | Positive, or `.infinity` | Pass `.infinity` |
+| `getServerHostKey(..., timeOut:)`, `getServerPublicKey(..., timeOut:)` | Positive, or `.infinity` | Pass `.infinity` |
 | `client.timeout` after construction | Positive, or `.infinity` | Set `client.timeout = .infinity` (maps to libssh2 `0`) |
 | `client.teardownGracePeriod` | Positive, or `.infinity` (default `1.0`) | Set `client.teardownGracePeriod = .infinity` — the goodbye then runs under `operationsTimeOut` alone |
 
@@ -373,6 +373,21 @@ let knownHostsContent: String = // … loaded from secure storage
 hostKeyAcceptance: .loadKnownHostsString(knownHostsContent)
 ```
 
+### Pin against public keys
+
+Pass the server's key as a `PublicKey`, without a host field: it is accepted as the host key of the server the
+client connects to. `.publicKeys` accepts any of several, for example while the server rotates its key:
+
+```swift
+let trustedKey = try PublicKey(string: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB…")
+hostKeyAcceptance: .publicKey(trustedKey)
+hostKeyAcceptance: .publicKeys([currentKey, nextKey])
+```
+
+The keys must be of an algorithm OpenSSH defines, or the configuration is invalid
+(`SFTPClientInvalidConfig.invalidHostKeyFormat`). A server presenting another key fails with
+`HostKeyVerificationError.keyMismatch`. An empty `.publicKeys` list stops the process.
+
 ### Obtaining a server's host key
 
 Use the static helper before you establish a full connection. It returns a `known_hosts` line, ready for
@@ -388,6 +403,18 @@ print(hostKeyLine)
 
 Store the line securely and supply it via `.loadKnownHostsString(_:)` on subsequent connections. Several lines, one
 per host, can share one string.
+
+`getServerPublicKey` fetches the same key as a `PublicKey`, to inspect, to compare with a key from a trusted source,
+or to pin with `.publicKey`:
+
+```swift
+let hostKey = try await SFTPClient.getServerPublicKey(TCPLocation(hostname: "sftp.example.com", port: 2222))
+hostKey.algorithm == AsymmetricCryptography.EdDSA.Ed25519.self // true for this server
+hostKey.validForSSHAuth                                       // whether OpenSSH accepts the key
+hostKey == trustedKey                                         // whether it is the key you expect
+```
+
+Neither helper authenticates the server: on a first connection, confirm the key out of band before trusting it.
 
 The host field is `TCPLocation.knownHostsFormat`: the bare host for port 22, `[host]:port` otherwise. To turn a key
 stored without its host (`algorithm base64`, as SwiftSFTP 3 returned it) into a line, prefix it with that field:

@@ -7,6 +7,34 @@ public extension SFTPClient {
         _ openSocketIn: TCPLocation,
         timeOut: TimeInterval = 10.0
     ) async throws -> String {
+        let hostKey = try withHandshake(openSocketIn, timeOut: timeOut) { session in
+            try SessionHostKeyString(session: session)
+        }
+        return "\(openSocketIn.knownHostsFormat) \(hostKey)"
+    }
+
+    static func getServerPublicKey(
+        _ location: TCPLocation,
+        timeOut: TimeInterval = 10.0
+    ) async throws -> PublicKey {
+        let blob = try withHandshake(location, timeOut: timeOut) { session in
+            guard let hostKey = SessionHostKey(session: session) else {
+                throw LibSSH2Error.nullPointer(function: "SessionHostKey")
+            }
+            return hostKey.key
+        }
+        return try PublicKey(importing: OpenSSHKeyCodec.decodePublicKey(blob: blob))
+    }
+}
+
+extension SFTPClient {
+    /// Connects to `location`, completes the SSH handshake under `timeOut`, passes the session to `body`, and
+    /// disconnects, without authenticating.
+    private static func withHandshake<T>(
+        _ location: TCPLocation,
+        timeOut: TimeInterval,
+        _ body: (LibSSH2Session) throws -> T
+    ) throws -> T {
         timeOut.requireValidTimeout("timeOut")
 
         try SSHInit()
@@ -21,17 +49,15 @@ public extension SFTPClient {
 
         let socket = try SessionHandshakeTCP(
             session: session,
-            host: openSocketIn.trimmedHostname,
-            port: openSocketIn.port
+            host: location.trimmedHostname,
+            port: location.port
         )
 
         // Defers run in reverse order: disconnect must happen while the socket is still open.
         defer { try? CloseSocket(socket) }
         defer { try? SessionDisconnect(session: session, description: "Goodbye") }
 
-        let hostKey = try SessionHostKeyString(session: session)
-
-        return "\(openSocketIn.knownHostsFormat) \(hostKey)"
+        return try body(session)
     }
 }
 
@@ -169,7 +195,8 @@ extension SFTPClient {
         do {
             let knownHosts = try loadHostKeyAcceptanceSettings(
                 to: session,
-                with: hostKeyAcceptance
+                with: hostKeyAcceptance,
+                for: openSocketIn
             )
             return (session, knownHosts)
         }

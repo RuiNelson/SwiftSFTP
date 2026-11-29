@@ -113,6 +113,10 @@ public final class SFTPSwarm: SFTPSwarmProtocol, SFTPClientWithCache {
         try await SFTPClient.getServerHostKey(openSocketIn, timeOut: timeOut)
     }
 
+    public static func getServerPublicKey(_ location: TCPLocation, timeOut: TimeInterval) async throws -> PublicKey {
+        try await SFTPClient.getServerPublicKey(location, timeOut: timeOut)
+    }
+
     /// Forks `count` clients from `client`, retrying each as `options` says, or closes the ones made and throws.
     static func makeForks(
         of client: any SFTPClientProtocol,

@@ -92,6 +92,23 @@ public protocol SFTPClientProtocol: Identifiable, Sendable, AnyObject {
         timeOut: TimeInterval
     ) async throws -> String
 
+    /// Connects only long enough to fetch the server host key, then disconnects, returning the key as a ``PublicKey``.
+    ///
+    /// Like ``getServerHostKey(_:timeOut:)``, this does not authenticate or verify the key. Check the returned key's
+    /// ``PublicKey/validForSSHAuth`` before trusting it, and compare it with a key from a trusted source with `==`.
+    ///
+    /// - Parameters:
+    ///   - location: Hostname and port for the SSH server.
+    ///   - timeOut: Positive timeout for this one-shot connection, or `.infinity` for none. Any other value stops the
+    /// process.
+    /// - Returns: The server host key.
+    /// - Throws: libssh2/socket errors from connection and key exchange; ``AsymmetricCryptographyError`` when the key
+    /// is not one ``PublicKey`` supports, such as an `ssh-dss` key, or is not a valid key.
+    static func getServerPublicKey(
+        _ location: TCPLocation,
+        timeOut: TimeInterval
+    ) async throws -> PublicKey
+
     // MARK: Connection
 
     /// Closes the SFTP subsystem, disconnects and frees the SSH session, and closes the socket.
