@@ -39,7 +39,11 @@ public extension SFTPClientProtocol {
             throw SFTPURLError.hasPath
         }
 
-        guard let host = components.host, !host.isEmpty else {
+        // URLComponents keeps the brackets of an IPv6 literal (`[::1]`), which a TCPLocation hostname does not have.
+        let host = components.host.map { host in
+            host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+        }
+        guard let host, !host.isEmpty else {
             throw SFTPURLError.missingMandatoryPart("host")
         }
 

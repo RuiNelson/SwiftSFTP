@@ -395,16 +395,19 @@ public final class SFTPSwarm: SFTPSwarmProtocol, SFTPClientWithCache {
         let keepAlive = interval.map {
             SwarmSettings.KeepAlive(interval: $0, requestsReply: requestsReply, onFailure: onFailure)
         }
-        let generation = settings.setKeepAlive(keepAlive)
+        settings.setKeepAlive(keepAlive)
+        // Each connection takes the keepalive current when it is reached, so concurrent calls settle on the last one.
         for client in await pool.healthyClients {
-            await SwarmSettings.apply(keepAlive, to: client, pool: pool)
-            await pool.note((0, generation), on: ObjectIdentifier(client))
+            await settings.applyCurrentKeepAlive(to: client, pool: pool)
         }
     }
 
     /// Records a settings change, and gives it to every connection from a background task; on a busy connection, the
-    /// setter waits for the call in flight. A connection leased before that task reaches it, or joining later, takes it
+    /// task waits for the call in flight. A connection leased before that task reaches it, or joining later, takes it
     /// before its operation.
+    ///
+    /// Each connection takes the values current when it is reached, through its ``AppliedSettings``, so the tasks of
+    /// two quick changes leave every connection on the later one whichever task runs first.
     private func change(_ update: (inout SwarmSettings.Values) -> Void) {
         if closed {
             if MisuseScope.assertsOnMisuse {
@@ -416,10 +419,8 @@ public final class SFTPSwarm: SFTPSwarmProtocol, SFTPClientWithCache {
         let pool = pool
         let settings = settings
         Task {
-            let snapshot = settings.snapshot
-            for client in await pool.openClients {
-                SwarmSettings.apply(snapshot.values, to: client)
-                await pool.note((snapshot.generation, 0), on: ObjectIdentifier(client))
+            for member in await pool.openMembers {
+                member.applied.update(member.client, from: settings)
             }
         }
     }

@@ -55,7 +55,10 @@ public enum FileTransferErrors: Error {
     /// through the same swarm for an upload.
     ///
     /// Two transfers to one destination would interleave their stripes into one temporary file and publish a mixture of
-    /// both. Through another swarm or process, an upload is caught only as it finishes: one whose temporary file was
-    /// replaced meanwhile throws this rather than publish the other transfer's bytes. Serialize those yourself.
+    /// both. Through another swarm or process, an upload is caught only as it finishes, and only when the other
+    /// transfer moves another source: one whose temporary file now records another name, size, or modification time
+    /// throws this rather than publish the other transfer's bytes. Two uploads of the same source look alike, and one
+    /// can publish the other's incomplete file. Keeping those from overlapping is the caller's job: serialize them
+    /// yourself.
     case transferAlreadyInProgress(path: String)
 }

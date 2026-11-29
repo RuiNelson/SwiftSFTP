@@ -25,6 +25,8 @@ actor StripeDispenser {
     private var anyFlushFailed = false
     private var recorded: FileSize
     private var lastFlush = Date.distantPast
+    /// How far the sends of each incomplete stripe got, so a stripe sent again counts only the bytes past it.
+    private var reached: [Int: FileSize] = [:]
 
     /// - Parameters:
     ///   - validPrefix: The bytes already on the destination. The transfer starts at the stripe holding the first byte
@@ -91,11 +93,25 @@ actor StripeDispenser {
         return true
     }
 
+    /// Records that the current send of stripe `index` has moved the stripe's first `moved` bytes.
+    ///
+    /// - Returns: The bytes to add to the progress: those past where every earlier send of the stripe got. A stripe
+    /// sent again after a broken connection counts only once.
+    func progress(of index: Int, reached moved: FileSize) -> Int {
+        let before = reached[index, default: 0]
+        guard moved > before else {
+            return 0
+        }
+        reached[index] = moved
+        return Int(moved - before)
+    }
+
     /// Records stripe `index` as on the destination.
     ///
     /// - Returns: The valid prefix to write now, when it grew, no other write of it is in flight, and the last one is
     /// at least ``flushInterval`` old. The caller reports the write with ``flushed(_:succeeded:)``.
     func complete(_ index: Int) -> FileSize? {
+        reached[index] = nil
         completed.insert(index)
         while completed.remove(lowestIncomplete) != nil {
             lowestIncomplete += 1

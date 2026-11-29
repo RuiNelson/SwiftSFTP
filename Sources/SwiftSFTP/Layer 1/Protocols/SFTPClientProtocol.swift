@@ -408,6 +408,14 @@ public protocol SFTPClientProtocol: Identifiable, Sendable, AnyObject {
     /// into a temporary file renamed onto `remotePath` once complete, and can be resumed from that temporary file.
     /// ``SFTPSwarmProtocol`` describes it.
     ///
+    /// - Important: Uploads to one `remotePath` must not overlap; keeping them apart is the caller's job. Only a second
+    /// striped upload through the same swarm is refused, with ``FileTransferErrors/transferAlreadyInProgress(path:)``.
+    /// Uploads through other clients, swarms, processes, or machines write over each other and can leave the remote
+    /// file corrupt. Striped ones share one temporary file, and the check before publishing tells them apart only by
+    /// the source's name, size, and modification time: one of two uploads of the same source can publish the other's
+    /// incomplete file, with zeros where stripes are missing and the other's writes still in flight landing in it, past
+    /// its end too.
+    ///
     /// Cancelling the calling task stops the transfer promptly and throws `CancellationError`. File handles are closed
     /// on the way out, capped at a short grace period on a server that has stopped answering.
     ///
@@ -442,6 +450,11 @@ public protocol SFTPClientProtocol: Identifiable, Sendable, AnyObject {
     /// local file is missing, starting at its current size. ``SFTPSwarm`` does the same over one connection for a file
     /// of its ``SFTPSwarmProtocol/smallFileThreshold`` or less; a larger file goes in stripes over every connection,
     /// into a temporary file moved onto `localURL` once complete, and can be resumed from that temporary file.
+    ///
+    /// - Important: Downloads to one `localURL` must not overlap; keeping them apart is the caller's job. Only a second
+    /// striped download in the same process is refused, with ``FileTransferErrors/transferAlreadyInProgress(path:)``.
+    /// Downloads in place, and downloads from other processes, write over each other and can leave the local file
+    /// corrupt.
     ///
     /// Cancelling the calling task stops the transfer promptly and throws `CancellationError`. The remote file is
     /// closed on the way out, capped at a short grace period on a server that has stopped answering.

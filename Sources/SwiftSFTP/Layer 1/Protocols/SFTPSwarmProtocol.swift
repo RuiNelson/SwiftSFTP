@@ -67,6 +67,12 @@ public protocol SFTPSwarmProtocol: SFTPClientProtocol {
     /// a temporary file beside the destination that carries a trailer recording how much of the payload has arrived.
     /// The temporary file is renamed onto the destination once complete, and an interrupted transfer leaves it behind
     /// for the next one to continue. Zero stripes every non-empty file.
+    ///
+    /// The temporary file's name depends only on the destination's, so overlapping striped transfers to one destination
+    /// share it. The swarm refuses a second one of its own; through another swarm or process, they corrupt each other,
+    /// and one of two uploads of the same source can publish the other's incomplete file. Keeping transfers to one
+    /// destination from overlapping is the caller's job; see
+    /// ``SFTPClientProtocol/upload(from:to:resume:bufferSize:permissions:continuation:)``.
     var smallFileThreshold: FileSize { get set }
 
     /// Bytes per stripe of a transfer larger than ``smallFileThreshold``: the unit one connection moves at a time, and

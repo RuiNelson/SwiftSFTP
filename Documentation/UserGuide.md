@@ -798,9 +798,12 @@ left for too long.
 > a local file that one in the same process is writing, fail at once with
 > `FileTransferErrors.transferAlreadyInProgress`. Transfers through other swarms, other processes, or other machines are
 > not detected up front: they find the same temporary file and replace or interleave with each other's. An upload checks
-> before publishing that the temporary file still holds its own transfer, and throws the same error when it does not,
-> so it never publishes another transfer's bytes as its own; but the work of both is lost. Serialize those yourself,
-> and transfers in place as well, which are not checked.
+> before publishing that the temporary file still belongs to a transfer of its own source, by the name, size, and
+> modification time its trailer records, and throws the same error when it does not. That check cannot tell two uploads
+> of the same source apart, the usual case of two transfers to one destination: one can publish the other's temporary
+> file before every stripe reached it, leaving zeros where stripes are missing, and the other's writes still in flight
+> land in the published file, past its end too. Keeping transfers to one destination from overlapping is the caller's
+> job: serialize them yourself, and transfers in place as well, which are not checked.
 
 > **Warning: a source changed while keeping its size and modification time resumes as if unchanged.** Identity is name,
 > size, and modification time, never a hash of the content. SFTP reports modification times in whole seconds, so a
@@ -1392,7 +1395,7 @@ Thrown by `SFTPClient.init` after the handshake when a host key acceptance other
 | `.resumableTrailerVersionUnsupported(version:path:)` | A swarm's striped upload or download, with `resume: true`, found a partial file whose trailer is of a version this release does not read, most likely written by another release of SwiftSFTP. The partial file at `path` is kept; pass `resume: false` or delete it to start over |
 | `.resumableTruncateUnsupported(path:)` | A swarm's striped upload or download moved every byte, but the server, or for a download the local file system, refused to shrink the trailer away, so the rename was skipped. The partial file is kept with its whole payload marked valid, and once the server is fixed a later run with `resume: true` finishes it without sending the payload again. Transfers in place have no trailer and never throw it |
 | `.resumableDestinationNameTooLong(byteCount:maximum:)` | The destination file name of a swarm's striped transfer is longer than the 4096 bytes a trailer can record; refused before anything is created |
-| `.transferAlreadyInProgress(path:)` | Another striped transfer in this process is writing the same temporary file: an upload to the same destination through the same swarm, or a download to the same local file. A striped upload whose temporary file another swarm or process replaced throws it as it finishes. Transfers in place never throw it |
+| `.transferAlreadyInProgress(path:)` | Another striped transfer in this process is writing the same temporary file: an upload to the same destination through the same swarm, or a download to the same local file. A striped upload whose temporary file another swarm or process replaced with a transfer of another source throws it as it finishes; one of the same source is not detected. Transfers in place never throw it |
 
 ### Swarm errors (`SwarmError`)
 

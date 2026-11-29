@@ -95,6 +95,49 @@ struct StripeTests {
         #expect(seen.value == 500)
     }
 
+    @Test("a stripe sent again counts only the bytes past where its earlier sends got")
+    func resentStripeProgress() async {
+        let dispenser = StripeDispenser(payloadSize: 20, stripeSize: 10, validPrefix: 0)
+        #expect(await dispenser.progress(of: 0, reached: 4) == 4)
+        // The connection broke, and the second send starts the stripe over.
+        #expect(await dispenser.progress(of: 0, reached: 3) == 0)
+        #expect(await dispenser.progress(of: 0, reached: 6) == 2)
+        #expect(await dispenser.progress(of: 0, reached: 10) == 4)
+        _ = await dispenser.complete(0)
+        #expect(await dispenser.progress(of: 1, reached: 10) == 10)
+    }
+
+    @Test("a transfer whose stripe is sent again reports the payload once")
+    func resentStripeTransferProgress() async throws {
+        let reports = ProgressLog()
+        let reporter = await TransferProgressReporter.start(total: 20) { completed, _, bytes, _ in
+            reports.append(completed: completed, bytes: bytes)
+            return true
+        }
+        let dispenser = StripeDispenser(payloadSize: 20, stripeSize: 10, validPrefix: 0)
+        let failures = Counter()
+        try await dispenser.run(workers: 1, resends: true, reporter: reporter) { index, range in
+            // In chunks of 3 bytes, as a stripe reports them; the first send of stripe 0 breaks after two chunks.
+            var moved: FileSize = 0
+            while moved < range.upperBound - range.lowerBound {
+                if index == 0, moved == 6, failures.value == 0 {
+                    failures.increment()
+                    throw LibSSH2Error.socketDisconnect(nil)
+                }
+                moved = min(moved + 3, range.upperBound - range.lowerBound)
+                await reporter.add(dispenser.progress(of: index, reached: moved))
+            }
+            _ = await dispenser.complete(index)
+        }
+        await reporter.finish()
+
+        #expect(failures.value == 1)
+        #expect(reports.bytes.reduce(0, +) == 20)
+        #expect(reports.completed.last == 20)
+        #expect(reports.completed == reports.completed.sorted())
+        #expect(reports.completed.dropLast().allSatisfy { $0 < 20 })
+    }
+
     // MARK: Auto-tune search
 
     /// Runs the search against scripted speeds: `speeds[count]` is consumed one measurement at a time.
@@ -165,7 +208,28 @@ struct StripeTests {
     }
 }
 
-/// An integer several tasks read and write.
+/// An integer several tasks read and write. The reports a progress callback received.
+final class ProgressLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _completed: [FileSize] = []
+    private var _bytes: [Int] = []
+
+    var completed: [FileSize] {
+        lock.withLock { _completed }
+    }
+
+    var bytes: [Int] {
+        lock.withLock { _bytes }
+    }
+
+    func append(completed: FileSize, bytes: Int) {
+        lock.withLock {
+            _completed.append(completed)
+            _bytes.append(bytes)
+        }
+    }
+}
+
 final class Counter: @unchecked Sendable {
     private let lock = NSLock()
     private var _value = 0

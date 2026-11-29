@@ -4,8 +4,8 @@ import Foundation
 struct SwarmLease: Sendable {
     let client: any SFTPClientProtocol
     let member: ObjectIdentifier
-    /// The settings generation the connection had taken when it was leased.
-    let generation: UInt64
+    /// The settings the connection has taken.
+    let applied: AppliedSettings
 }
 
 /// The connections of one ``SFTPSwarm``: which are busy, which are broken, and which operations wait for one.
@@ -25,9 +25,8 @@ actor SwarmPool {
         /// Takes no new work, because it broke or ``decrease(by:)`` chose it. Closed once free, except when it is the
         /// last client left to fork replacements from.
         var isRetired = false
-        /// The settings generation and the keepalive generation the connection has taken.
-        var generation: UInt64
-        var keepAliveGeneration: UInt64
+        /// The settings the connection has taken.
+        let applied: AppliedSettings
 
         var id: ObjectIdentifier {
             .init(client)
@@ -38,9 +37,6 @@ actor SwarmPool {
         let id: UInt64
         let continuation: CheckedContinuation<SwarmLease, any Error>
     }
-
-    /// The generations a connection took.
-    typealias Taken = (generation: UInt64, keepAliveGeneration: UInt64)
 
     /// Forks a swarm runs at once. sshd drops new connections beyond `MaxStartups` (10 by default) that have not logged
     /// in yet, so a swarm never opens many at the same time.
@@ -61,9 +57,9 @@ actor SwarmPool {
 
     /// - Parameter clients: Connections that already took `settings`.
     init(clients: [any SFTPClientProtocol], options: SwarmOptions, settings: SwarmSettings) {
-        let snapshot = settings.snapshot
+        let generation = settings.snapshot.generation
         members = clients.map {
-            Member(client: $0, generation: snapshot.generation, keepAliveGeneration: snapshot.keepAliveGeneration)
+            Member(client: $0, applied: AppliedSettings(generation: generation))
         }
         target = clients.count
         self.options = options
@@ -94,6 +90,11 @@ extension SwarmPool {
         members.map(\.client)
     }
 
+    /// Every client not closed yet, retired ones included, with the settings it has taken.
+    var openMembers: [(client: any SFTPClientProtocol, applied: AppliedSettings)] {
+        members.map { ($0.client, $0.applied) }
+    }
+
     /// A client to fork a new connection from: a healthy one, or else the last retired one still open.
     var template: any SFTPClientProtocol? {
         members.first { !$0.isRetired }?.client ?? members.last?.client
@@ -122,11 +123,7 @@ extension SwarmPool {
         _ body: (SwarmLease) async throws -> R
     ) async throws -> R {
         let lease = try await acquire(preferring: preferred)
-        let snapshot = settings.snapshot
-        if lease.generation < snapshot.generation {
-            SwarmSettings.apply(snapshot.values, to: lease.client)
-            await note((snapshot.generation, 0), on: lease.member)
-        }
+        lease.applied.update(lease.client, from: settings)
         do {
             let result = try await body(lease)
             await release(lease, failure: nil)
@@ -217,14 +214,6 @@ extension SwarmPool {
         settle()
     }
 
-    /// Records the generations `member` took.
-    func note(_ taken: Taken, on member: ObjectIdentifier) {
-        if let index = members.firstIndex(where: { $0.id == member }) {
-            members[index].generation = max(members[index].generation, taken.generation)
-            members[index].keepAliveGeneration = max(members[index].keepAliveGeneration, taken.keepAliveGeneration)
-        }
-    }
-
     private func cancelWaiter(_ id: UInt64) {
         if let index = waiters.firstIndex(where: { $0.id == id }) {
             waiters.remove(at: index).continuation.resume(throwing: CancellationError())
@@ -242,7 +231,7 @@ extension SwarmPool {
         return SwarmLease(
             client: members[index].client,
             member: members[index].id,
-            generation: members[index].generation
+            applied: members[index].applied
         )
     }
 
@@ -411,16 +400,15 @@ extension SwarmPool {
                         try await template.fork()
                     }
                 }
-                let taken = await prepare(client)
-                guard adopt(client, taken: taken) else {
+                let applied = AppliedSettings(generation: nil)
+                let keepAliveTaken = await prepare(client, applied: applied)
+                guard adopt(client, applied: applied) else {
                     return nil
                 }
-                // A change made while the fork was logging in reached only the connections already in the swarm, and a
-                // keepalive failure before it joined had no connection to retire.
-                let snapshot = settings.snapshot
-                if snapshot.generation != taken.generation || snapshot.keepAliveGeneration != taken
-                    .keepAliveGeneration {
-                    await note(prepare(client), on: ObjectIdentifier(client))
+                // A keepalive change made while the fork was joining reached only the connections already in the swarm.
+                // A settings change reaches it before its first operation.
+                if settings.snapshot.keepAliveGeneration != keepAliveTaken {
+                    await settings.applyCurrentKeepAlive(to: client, pool: self)
                 }
                 return nil
             }
@@ -441,21 +429,19 @@ extension SwarmPool {
         return failure ?? (isClosed ? SwarmError.closed : SwarmError.noConnections(lastError: nil))
     }
 
-    /// Gives a new connection the swarm's settings and keepalive.
+    /// Gives a new connection the swarm's settings, recorded in `applied`, its cache, and its keepalive.
     ///
-    /// - Returns: The generations it took.
-    private func prepare(_ client: any SFTPClientProtocol) async -> Taken {
-        let snapshot = settings.snapshot
-        SwarmSettings.apply(snapshot.values, to: client)
+    /// - Returns: The keepalive generation it took.
+    private func prepare(_ client: any SFTPClientProtocol, applied: AppliedSettings) async -> UInt64 {
+        applied.update(client, from: settings)
         settings.shareCache(with: client)
-        await SwarmSettings.apply(snapshot.keepAlive, to: client, pool: self)
-        return (snapshot.generation, snapshot.keepAliveGeneration)
+        return await settings.applyCurrentKeepAlive(to: client, pool: self)
     }
 
     /// Adds a fork that logged in, or closes it when the swarm closed or no longer needs it.
     ///
     /// - Returns: Whether the fork joined the swarm.
-    private func adopt(_ client: any SFTPClientProtocol, taken: Taken) -> Bool {
+    private func adopt(_ client: any SFTPClientProtocol, applied: AppliedSettings) -> Bool {
         pendingForks -= 1
         guard !isClosed, healthyCount < target else {
             settle()
@@ -464,11 +450,7 @@ extension SwarmPool {
             }
             return false
         }
-        members.append(Member(
-            client: client,
-            generation: taken.generation,
-            keepAliveGeneration: taken.keepAliveGeneration
-        ))
+        members.append(Member(client: client, applied: applied))
         settle()
         return true
     }

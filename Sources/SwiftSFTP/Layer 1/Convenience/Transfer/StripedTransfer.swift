@@ -158,8 +158,8 @@ extension StripedTransfer {
                             startFromFileOffset: range.lowerBound,
                             upTo: length,
                             bufferSize: bufferSize
-                        ) { _, _, bytes, _ in
-                            await reporter.add(bytes)
+                        ) { moved, _, _, _ in
+                            await reporter.add(dispenser.progress(of: index, reached: moved))
                             return await !reporter.isStopped
                         }
                         guard written == length else {
@@ -358,8 +358,8 @@ extension SFTPClientProtocol {
     /// The prefix is written first, so a server that will not shrink the file leaves a partial file whose next run only
     /// has to finish. A try after a broken connection that sent the rename first checks whether it took effect.
     ///
-    /// - Throws: ``FileTransferErrors/transferAlreadyInProgress(path:)`` when another transfer replaced the temporary
-    /// file, and ``FileTransferErrors/resumableTruncateUnsupported(path:)`` when the file kept its trailer.
+    /// - Throws: ``FileTransferErrors/transferAlreadyInProgress(path:)`` when a transfer of another source replaced the
+    /// temporary file, and ``FileTransferErrors/resumableTruncateUnsupported(path:)`` when the file kept its trailer.
     func finishRemoteTemporary(
         _ temporary: String,
         trailer: ResumableTrailer,
@@ -374,8 +374,9 @@ extension SFTPClientProtocol {
         let size: FileSize
         do {
             // Another client or process uploading to the same destination may have replaced the file: finishing theirs
-            // would publish their partial payload as ours. A file already cut to the payload size is ours, from an
-            // earlier try of this finish.
+            // would publish their partial payload as ours. The trailer tells only sources apart, so an upload of the
+            // same source passes; keeping those from overlapping is the caller's job. A file already cut to the payload
+            // size is ours, from an earlier try of this finish.
             let total = try await handle.stat.fileSize
             if total != trailer.payloadSize {
                 let windowSize = Int(min(FileSize(ResumableTrailer.readWindowByteCount), total))
@@ -592,7 +593,7 @@ extension StripedTransfer {
                             }
                             try await io.write(contentsOf: data)
                             position += FileSize(data.count)
-                            await reporter.add(data.count)
+                            await reporter.add(dispenser.progress(of: index, reached: position - range.lowerBound))
                         }
                         await handles.setCursor(position, on: client)
                     }

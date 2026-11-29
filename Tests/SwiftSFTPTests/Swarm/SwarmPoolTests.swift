@@ -94,6 +94,60 @@ struct SwarmPoolTests {
         _ = await pool.close()
     }
 
+    @Test("two quick settings changes leave every connection on the later one, a busy one included")
+    func quickChangesSettleOnTheLast() async throws {
+        // The tasks of the two changes run in either order; before the fix, about a third of the rounds left a
+        // connection on the first value for good.
+        for round in 0 ..< 5 {
+            let clients = try (0 ..< 2).map { _ in try unconnectedClient() }
+            let swarm = try await SFTPSwarm(clients)
+            // A call in flight on the first connection holds its session I/O lock: the first change's task waits there
+            // while the second change starts.
+            let holding = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            Thread.detachNewThread {
+                clients[0].withSessionIO {
+                    holding.signal()
+                    release.wait()
+                }
+            }
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global().async {
+                    holding.wait()
+                    continuation.resume()
+                }
+            }
+
+            swarm.timeout = 5
+            try await Task.sleep(nanoseconds: 50_000_000)
+            swarm.timeout = 30
+            try await Task.sleep(nanoseconds: 50_000_000)
+            release.signal()
+            try await Task.sleep(nanoseconds: 300_000_000)
+
+            #expect(clients.map(\.timeout) == [30, 30], "round \(round)")
+            for client in clients {
+                let seen = try await swarm.pool.withLease(preferring: ObjectIdentifier(client)) { $0.client.timeout }
+                #expect(seen == 30, "round \(round)")
+            }
+            try? await swarm.close()
+        }
+    }
+
+    @Test("a file opened through the swarm reads and writes at an offset in one step")
+    func swarmFilePositionalIO() async throws {
+        let client = try unconnectedClient()
+        let pool = SwarmPool(clients: [client], options: .default, settings: SwarmSettings(from: client))
+        let inner = PositionalRecordingFile()
+        let file = SwarmFile(inner, on: ObjectIdentifier(client), pool: pool)
+
+        #expect(try await file.pread(upTo: 4, at: 10) == Data(count: 4))
+        #expect(try await file.pwrite(Data([1, 2]), at: 20) == 2)
+        // Not by setting the offset, reading or writing, and setting it back, which another task could see.
+        #expect(inner.calls == ["pread 4 at 10", "pwrite 2 at 20"])
+        _ = await pool.close()
+    }
+
     @Test("only network and session failures count as a broken connection")
     func classification() {
         #expect(LibSSH2Error.socketDisconnect(nil).indicatesBrokenConnection)
@@ -118,4 +172,77 @@ private func unconnectedClient() throws -> SFTPClient {
         unconnectedTo: TCPLocation(hostname: "localhost", port: 1),
         authentication: UserAuthentication(name: "unused", auth: .password("unused"))
     )
+}
+
+/// A file that records the calls it gets, and reads and writes at an offset in one step, as an ``SFTPFile`` does.
+private final class PositionalRecordingFile: SFTPFileProtocol, AtomicPositionalIO, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _calls: [String] = []
+
+    var calls: [String] {
+        lock.withLock { _calls }
+    }
+
+    private func record(_ call: String) {
+        lock.withLock { _calls.append(call) }
+    }
+
+    var offset: FileOffset {
+        get { 0 }
+        set { record("offset = \(newValue)") }
+    }
+
+    var closed: Bool {
+        false
+    }
+
+    func read(upTo: Int) async throws -> Data? {
+        record("read \(upTo)")
+        return Data(count: upTo)
+    }
+
+    func read(upTo: Int, readAheadLimit _: FileOffset?) async throws -> Data? {
+        record("read \(upTo)")
+        return Data(count: upTo)
+    }
+
+    func write(_ data: Data) async throws -> Int {
+        record("write \(data.count)")
+        return data.count
+    }
+
+    func fsync() async throws {
+    }
+
+    func close() async throws {
+    }
+
+    func set(_: FileAttributes) async throws {
+    }
+
+    func set(
+        size _: FileSize?,
+        owner _: (uid: Int, gid: Int)?,
+        date _: (modification: Date, access: Date)?,
+        permissions _: POSIXPermissions?
+    ) async throws {
+    }
+
+    var stat: FileAttributes {
+        get async throws { throw CancellationError() }
+    }
+
+    var statFilesystem: FilesystemStat {
+        get async throws { throw CancellationError() }
+    }
+
+    func positionalRead(upTo: Int, at fileOffset: FileOffset) async throws -> Data? {
+        record("pread \(upTo) at \(fileOffset)")
+        return Data(count: upTo)
+    }
+
+    func positionalWrite(_ data: Data, at fileOffset: FileOffset) async throws -> Int {
+        record("pwrite \(data.count) at \(fileOffset)")
+        return data.count
+    }
 }

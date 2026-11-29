@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Every change of the connection settings starts a new generation. A connection that took an older one gets the
 /// current values before its next operation, so a change reaches every connection, the ones that join later included,
-/// without the setter waiting for any of them.
+/// without the setter waiting for any of them. Each connection's ``AppliedSettings`` records the generation it took.
 final class SwarmSettings: @unchecked Sendable {
     /// The settings every connection of the swarm takes, but the keepalive.
     struct Values: Sendable {
@@ -76,11 +76,10 @@ final class SwarmSettings: @unchecked Sendable {
     }
 
     /// Replaces the keepalive configuration and starts a new keepalive generation.
-    func setKeepAlive(_ newValue: KeepAlive?) -> UInt64 {
+    func setKeepAlive(_ newValue: KeepAlive?) {
         lock.withLock {
             keepAlive = newValue
             keepAliveGeneration += 1
-            return keepAliveGeneration
         }
     }
 
@@ -117,7 +116,53 @@ final class SwarmSettings: @unchecked Sendable {
 
 // MARK: - Applying
 
+/// The settings generation one connection of a swarm has taken.
+///
+/// Taking newer settings reads them and applies them under this connection's lock, so two updates of one connection
+/// cannot land in the reverse order of the changes they carry: whichever applies last read the latest values. Reading
+/// the values first and applying them later, a slow update could overwrite a newer one and leave the connection on old
+/// settings while it counts as up to date.
+final class AppliedSettings: @unchecked Sendable {
+    private let lock = NSLock()
+    private var generation: UInt64?
+
+    /// - Parameter generation: The generation the connection already took, or `nil` when it took none yet.
+    init(generation: UInt64?) {
+        self.generation = generation
+    }
+
+    /// Gives `client` the current connection settings of `settings`, unless it has them already. On a busy connection,
+    /// waits for the call in flight.
+    func update(_ client: any SFTPClientProtocol, from settings: SwarmSettings) {
+        lock.withLock {
+            let snapshot = settings.snapshot
+            if let generation, generation >= snapshot.generation {
+                return
+            }
+            SwarmSettings.apply(snapshot.values, to: client)
+            generation = snapshot.generation
+        }
+    }
+}
+
 extension SwarmSettings {
+    /// Gives `client` the current keepalive, and gives it again when the keepalive changed meanwhile: an update
+    /// carrying the newer one may have reached the connection first and been overwritten.
+    ///
+    /// - Returns: The keepalive generation the connection took.
+    @discardableResult
+    func applyCurrentKeepAlive(to client: any SFTPClientProtocol, pool: SwarmPool) async -> UInt64 {
+        var taken = snapshot
+        while true {
+            await Self.apply(taken.keepAlive, to: client, pool: pool)
+            let current = snapshot
+            if current.keepAliveGeneration == taken.keepAliveGeneration {
+                return taken.keepAliveGeneration
+            }
+            taken = current
+        }
+    }
+
     /// Gives `client` the connection settings of `values`. A connection closed meanwhile is skipped rather than
     /// reported as a misuse.
     static func apply(_ values: Values, to client: any SFTPClientProtocol) {

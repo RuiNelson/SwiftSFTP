@@ -5,7 +5,7 @@ import Foundation
 /// It forwards every call to the connection's own handle. It tells the swarm when it closes, so the connection is not
 /// closed underneath it, and when a call finds the connection broken, so the swarm stops giving it work. The pool
 /// tracks handles by identifier, so reporting the close twice, from ``close()`` and from `deinit`, changes nothing.
-final class SwarmFile: SFTPFileProtocol {
+final class SwarmFile: SFTPFileProtocol, AtomicPositionalIO {
     let id = Foundation.UUID()
 
     private let inner: any SFTPFileProtocol
@@ -87,6 +87,16 @@ final class SwarmFile: SFTPFileProtocol {
         get async throws {
             try await forward { try await inner.statFilesystem }
         }
+    }
+
+    /// Forwards to the connection's own handle, which positions, transfers and moves back in one step when it can, as
+    /// an ``SFTPFile`` does.
+    func positionalRead(upTo: Int, at fileOffset: FileOffset) async throws -> Data? {
+        try await forward { try await inner.pread(upTo: upTo, at: fileOffset) }
+    }
+
+    func positionalWrite(_ data: Data, at fileOffset: FileOffset) async throws -> Int {
+        try await forward { try await inner.pwrite(data, at: fileOffset) }
     }
 
     private func forward<R>(_ operation: () async throws -> R) async throws -> R {
