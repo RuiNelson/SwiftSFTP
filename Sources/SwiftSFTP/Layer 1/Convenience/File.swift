@@ -1,6 +1,6 @@
 import Foundation
 
-extension SFTPFileProtocol {
+public extension SFTPFileProtocol {
     /// Reads up to 32 KiB from the current file position.
     ///
     /// A convenience wrapper around ``read(upTo:)`` with a default chunk size of 32 KiB. Returns `nil` at EOF or when
@@ -48,7 +48,7 @@ extension SFTPFileProtocol {
         try await set(new)
     }
 
-    public func set(
+    func set(
         size: FileSize? = nil,
         owner: (uid: Int, gid: Int)? = nil,
         date: (modification: Date, access: Date)? = nil,
