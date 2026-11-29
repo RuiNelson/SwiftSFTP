@@ -145,7 +145,8 @@ let der = publicKey.derRepresentation                      // DER-encoded Subjec
 ### What `PrivateKey(string:passphrase:)` reads
 
 - OpenSSH private keys (`BEGIN OPENSSH PRIVATE KEY`), unencrypted or encrypted with aes128/192/256-ctr,
-  aes128/192/256-cbc, or aes128/256-gcm@openssh.com. `chacha20-poly1305@openssh.com` is not supported.
+  aes128/192/256-cbc, aes128/256-gcm@openssh.com, chacha20-poly1305@openssh.com, or 3des-cbc: every cipher
+  `ssh-keygen -Z` accepts.
 - PKCS#8 (`BEGIN PRIVATE KEY`, or `BEGIN ENCRYPTED PRIVATE KEY`).
 - Algorithm-specific PEM (`BEGIN RSA PRIVATE KEY`, `BEGIN EC PRIVATE KEY`), unencrypted or with legacy PEM encryption.
 

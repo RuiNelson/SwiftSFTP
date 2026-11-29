@@ -285,6 +285,15 @@ struct AsymmetricTests {
         (OpenSSHEncryptedTestData.P384AES256CBC.privateKey, OpenSSHEncryptedTestData.P384AES256CBC.publicKey),
         (OpenSSHEncryptedTestData.RsaAES256GCM.privateKey, OpenSSHEncryptedTestData.RsaAES256GCM.publicKey),
         (OpenSSHEncryptedTestData.P256AES128CTR.privateKey, OpenSSHEncryptedTestData.P256AES128CTR.publicKey),
+        (
+            OpenSSHEncryptedTestData.Ed25519ChaCha20Poly1305.privateKey,
+            OpenSSHEncryptedTestData.Ed25519ChaCha20Poly1305.publicKey
+        ),
+        (
+            OpenSSHEncryptedTestData.RsaChaCha20Poly1305.privateKey,
+            OpenSSHEncryptedTestData.RsaChaCha20Poly1305.publicKey
+        ),
+        (OpenSSHEncryptedTestData.P521TripleDESCBC.privateKey, OpenSSHEncryptedTestData.P521TripleDESCBC.publicKey),
     ])
     func encryptedOpenSSHFixtures(privateKey: String, publicKey: String) throws {
         let key = try PrivateKey(string: privateKey, passphrase: Self.passphrase)
@@ -293,6 +302,19 @@ struct AsymmetricTests {
         #expect(throws: AsymmetricCryptographyError.passphraseRequired) { try PrivateKey(string: privateKey) }
         #expect(throws: AsymmetricCryptographyError.incorrectPassphrase) {
             try PrivateKey(string: privateKey, passphrase: "wrong")
+        }
+    }
+
+    @Test("a chacha20-poly1305 key altered after encryption fails its Poly1305 tag", arguments: [17, 1])
+    func alteredChaCha20Poly1305Key(offsetFromEnd: Int) throws {
+        let lines = OpenSSHEncryptedTestData.Ed25519ChaCha20Poly1305.privateKey.split(separator: "\n").map(String.init)
+        var blob = try #require(Data(base64Encoded: lines.dropFirst().dropLast().joined()))
+        // The 16-byte tag ends the file. Just before it is the last padding byte of the section, which a decryption
+        // that skipped the tag would report as invalid key data instead.
+        blob[blob.count - offsetFromEnd] ^= 1
+        let altered = [lines[0], blob.base64EncodedString(), lines[lines.count - 1]].joined(separator: "\n")
+        #expect(throws: AsymmetricCryptographyError.incorrectPassphrase) {
+            try PrivateKey(string: altered, passphrase: Self.passphrase)
         }
     }
 

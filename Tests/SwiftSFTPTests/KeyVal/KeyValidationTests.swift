@@ -148,6 +148,9 @@ struct KeyValidationTests {
         (OpenSSHEncryptedTestData.P384AES256CBC.privateKey, .ecdsaP384),
         (OpenSSHEncryptedTestData.RsaAES256GCM.privateKey, .rsa),
         (OpenSSHEncryptedTestData.P256AES128CTR.privateKey, .ecdsaP256),
+        (OpenSSHEncryptedTestData.Ed25519ChaCha20Poly1305.privateKey, .ed25519),
+        (OpenSSHEncryptedTestData.RsaChaCha20Poly1305.privateKey, .rsa),
+        (OpenSSHEncryptedTestData.P521TripleDESCBC.privateKey, .ecdsaP521),
     ])
     func encryptedOpenSSH(key: String, type: AsymmetricKeyType) {
         let password = Data.testPassword
