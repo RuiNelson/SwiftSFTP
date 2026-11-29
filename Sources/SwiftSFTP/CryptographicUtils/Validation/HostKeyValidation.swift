@@ -45,8 +45,8 @@ enum SSHHostKeyAlgorithm: String, Sendable {
 
     /// Returns whether `blob` is a valid `ssh-dss` key.
     ///
-    /// DSA is not an ``AsymmetricKeyType``, since current OpenSSH no longer supports it, so its blob is read here: the
-    /// domain parameters p, q, g and the public value, which must lie in the order-q subgroup.
+    /// DSA is not an ``AsymmetricAlgorithm``, since current OpenSSH no longer supports it, so its blob is read here:
+    /// the domain parameters p, q, g and the public value, which must lie in the order-q subgroup.
     private static func validatesDSA(blob: Data) -> Bool {
         var reader = SSHWireReader(blob)
         guard reader.readString() == dsa.rawValue,

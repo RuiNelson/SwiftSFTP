@@ -59,18 +59,23 @@ public enum SSHUserKeyAlgorithm: String, Sendable, Equatable, CaseIterable, Coda
     /// or an RSA modulus outside 1024…16384 bits; see ``PublicKey/validForSSHAuth``).
     public init?(privateKey: PrivateKey) {
         guard privateKey.validForSSHAuth else { return nil }
-        self.init(keyType: privateKey.type)
+        self.init(algorithm: privateKey.algorithm)
     }
 
-    /// The SSH user key family of `keyType`, or `nil` when SSH user authentication does not support it.
-    init?(keyType: AsymmetricKeyType) {
-        switch keyType {
-        case .rsa: self = .rsa
-        case .ecdsaP256: self = .ecdsaP256
-        case .ecdsaP384: self = .ecdsaP384
-        case .ecdsaP521: self = .ecdsaP521
-        case .ed25519: self = .ed25519
-        default: return nil
+    /// The SSH user key family of `algorithm`, or `nil` when SSH user authentication does not support it.
+    init?(algorithm: any AsymmetricAlgorithm.Type) {
+        guard let family = Self.allCases.first(where: { $0.algorithm == algorithm }) else { return nil }
+        self = family
+    }
+
+    /// The algorithm of the keys in this family.
+    var algorithm: any AsymmetricAlgorithm.Type {
+        switch self {
+        case .rsa: AsymmetricCryptography.RSA.self
+        case .ecdsaP256: AsymmetricCryptography.ECDSA.P256.self
+        case .ecdsaP384: AsymmetricCryptography.ECDSA.P384.self
+        case .ecdsaP521: AsymmetricCryptography.ECDSA.P521.self
+        case .ed25519: AsymmetricCryptography.EdDSA.Ed25519.self
         }
     }
 

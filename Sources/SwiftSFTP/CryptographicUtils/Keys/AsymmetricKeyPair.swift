@@ -13,9 +13,9 @@ public struct AsymmetricKeyPair: Sendable, Hashable, Codable {
         publicKey = privateKey.publicKey
     }
 
-    /// The key pair's algorithm and parameters.
-    public var type: AsymmetricKeyType {
-        privateKey.type
+    /// The key pair's algorithm.
+    public var algorithm: any AsymmetricAlgorithm.Type {
+        privateKey.algorithm
     }
 
     private enum CodingKeys: String, CodingKey {

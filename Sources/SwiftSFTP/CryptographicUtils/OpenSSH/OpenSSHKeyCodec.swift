@@ -34,11 +34,11 @@ enum OpenSSHKeyCodec {
     // MARK: Public keys
 
     /// Encodes `key` as a one-line OpenSSH public key (`type base64`).
-    static func encodePublicKey(_ key: OpenSSLKey, type: AsymmetricKeyType) throws -> String {
-        guard let algorithm = OpenSSHKeyAlgorithm(type) else {
-            throw AsymmetricCryptographyError.unsupportedPublicKeyFormat(.openSSH, type)
+    static func encodePublicKey(_ key: OpenSSLKey, algorithm: any AsymmetricAlgorithm.Type) throws -> String {
+        guard let encoding = OpenSSHKeyAlgorithm(algorithm) else {
+            throw AsymmetricCryptographyError.unsupportedPublicKeyFormat(.openSSH, algorithm)
         }
-        return try "\(algorithm.name) \(publicBlob(of: key, as: algorithm).base64EncodedString())"
+        return try "\(encoding.name) \(publicBlob(of: key, as: encoding).base64EncodedString())"
     }
 
     /// Decodes a one-line OpenSSH public key (`type base64 [comment]`).
@@ -67,9 +67,13 @@ enum OpenSSHKeyCodec {
     // MARK: Private keys
 
     /// Encodes `key` as an OpenSSH private key, encrypted with aes256-ctr and bcrypt when `passphrase` is set.
-    static func encodePrivateKey(_ key: OpenSSLKey, type: AsymmetricKeyType, passphrase: String?) throws -> String {
-        guard let algorithm = OpenSSHKeyAlgorithm(type) else {
-            throw AsymmetricCryptographyError.unsupportedPrivateKeyFormat(.openSSH, type)
+    static func encodePrivateKey(
+        _ key: OpenSSLKey,
+        algorithm keyAlgorithm: any AsymmetricAlgorithm.Type,
+        passphrase: String?
+    ) throws -> String {
+        guard let algorithm = OpenSSHKeyAlgorithm(keyAlgorithm) else {
+            throw AsymmetricCryptographyError.unsupportedPrivateKeyFormat(.openSSH, keyAlgorithm)
         }
         let cipher = passphrase == nil ? OpenSSHCipher.none : encryptionCipher
 
@@ -199,7 +203,7 @@ enum OpenSSHKeyCodec {
         case .ed25519:
             try writer.appendData(key.rawPublicKey())
         case let .ecdsa(curve):
-            writer.appendString(curve.openSSHName)
+            writer.appendString(curve.openSSHCurveName)
             try writer.appendData(key.ecPublicPoint())
         case .rsa:
             let components = try key.rsaPublicComponents()
@@ -219,10 +223,10 @@ enum OpenSSHKeyCodec {
             guard let publicKey = reader.readData(), publicKey.count == ed25519KeyLength else {
                 throw AsymmetricCryptographyError.invalidKeyData
             }
-            return try OpenSSLKey(rawPublicKey: publicKey, type: .ed25519)
+            return try OpenSSLKey(rawPublicKey: publicKey, algorithm: AsymmetricCryptography.EdDSA.Ed25519.self)
 
         case let .ecdsa(curve):
-            guard reader.readString() == curve.openSSHName, let point = reader.readData() else {
+            guard reader.readString() == curve.openSSHCurveName, let point = reader.readData() else {
                 throw AsymmetricCryptographyError.invalidKeyData
             }
             return try OpenSSLKey(curve: curve, publicPoint: point)
@@ -247,7 +251,7 @@ enum OpenSSHKeyCodec {
             try writer.appendData(key.rawPrivateKey() + publicKey)
 
         case let .ecdsa(curve):
-            writer.appendString(curve.openSSHName)
+            writer.appendString(curve.openSSHCurveName)
             try writer.appendData(key.ecPublicPoint())
             try writer.appendMPInt(key.ecPrivateScalar())
 
@@ -279,12 +283,15 @@ enum OpenSSHKeyCodec {
                   keyPair.suffix(ed25519KeyLength) == publicKey else {
                 throw AsymmetricCryptographyError.invalidKeyData
             }
-            let key = try OpenSSLKey(rawPrivateKey: keyPair.prefix(ed25519KeyLength), type: .ed25519)
+            let key = try OpenSSLKey(
+                rawPrivateKey: keyPair.prefix(ed25519KeyLength),
+                algorithm: AsymmetricCryptography.EdDSA.Ed25519.self
+            )
             guard try key.rawPublicKey() == publicKey else { throw AsymmetricCryptographyError.invalidKeyData }
             return key
 
         case let .ecdsa(curve):
-            guard reader.readString() == curve.openSSHName,
+            guard reader.readString() == curve.openSSHCurveName,
                   let point = reader.readData(),
                   let scalar = reader.readMPInt(), !scalar.isEmpty else {
                 throw AsymmetricCryptographyError.invalidKeyData
@@ -353,43 +360,49 @@ enum OpenSSHKeyCodec {
 /// A key type OpenSSH defines, as the codec encodes it.
 private enum OpenSSHKeyAlgorithm {
     case ed25519
-    case ecdsa(ECCurve)
+    case ecdsa(any ECDSAAlgorithm.Type)
     case rsa
 
-    /// The OpenSSH encoding of `type`, or `nil` when OpenSSH does not define keys of that type.
-    init?(_ type: AsymmetricKeyType) {
-        switch type {
-        case .ed25519: self = .ed25519
-        case .rsa: self = .rsa
-        default:
-            guard let curve = type.ecCurve else { return nil }
+    /// The OpenSSH encoding of keys of `algorithm`, or `nil` when OpenSSH does not define them.
+    init?(_ algorithm: any AsymmetricAlgorithm.Type) {
+        if algorithm == AsymmetricCryptography.EdDSA.Ed25519.self {
+            self = .ed25519
+        }
+        else if algorithm == AsymmetricCryptography.RSA.self {
+            self = .rsa
+        }
+        else if let curve = algorithm as? any ECDSAAlgorithm.Type {
             self = .ecdsa(curve)
+        }
+        else {
+            return nil
         }
     }
 
     /// The algorithm OpenSSH names `name`, or `nil` for other names.
     init?(name: String) {
-        guard let type = AsymmetricKeyType(openSSHName: name) else { return nil }
-        self.init(type)
+        guard let algorithm = AsymmetricCryptography.algorithm(openSSHName: name) else { return nil }
+        self.init(algorithm)
     }
 
     /// The key type name, as it opens every blob of this algorithm.
     var name: String {
         switch self {
         case .ed25519: "ssh-ed25519"
-        case let .ecdsa(curve): "ecdsa-sha2-\(curve.openSSHName)"
+        case let .ecdsa(curve): "ecdsa-sha2-\(curve.openSSHCurveName)"
         case .rsa: "ssh-rsa"
         }
     }
 }
 
-private extension ECCurve {
-    /// The curve's OpenSSH name, as it appears in ECDSA key blobs and type names.
-    var openSSHName: String {
-        switch self {
-        case .p256: "nistp256"
-        case .p384: "nistp384"
-        case .p521: "nistp521"
-        }
-    }
+extension AsymmetricCryptography.ECDSA.P256 {
+    static let openSSHCurveName = "nistp256"
+}
+
+extension AsymmetricCryptography.ECDSA.P384 {
+    static let openSSHCurveName = "nistp384"
+}
+
+extension AsymmetricCryptography.ECDSA.P521 {
+    static let openSSHCurveName = "nistp521"
 }

@@ -2,15 +2,15 @@ import Foundation
 
 /// Errors thrown by ``AsymmetricCryptography`` key generation, import, and export.
 public enum AsymmetricCryptographyError: Error, Equatable, Sendable, CustomStringConvertible {
-    /// The key's algorithm is not a supported ``AsymmetricKeyType``, or the linked OpenSSL lacks it; carries the
-    /// algorithm's OpenSSL or OpenSSH name (for example `X25519` or `ssh-dss`).
+    /// The key's algorithm is not one of ``AsymmetricCryptography/allAlgorithms``, or the linked OpenSSL lacks it;
+    /// carries the algorithm's OpenSSL or OpenSSH name (for example `X25519` or `ssh-dss`).
     case unsupportedAlgorithm(String)
-    /// The key type cannot be encoded as this private key format.
-    case unsupportedPrivateKeyFormat(PrivateKeyFormat, AsymmetricKeyType)
-    /// The key type cannot be encoded as this public key format.
-    case unsupportedPublicKeyFormat(PublicKeyFormat, AsymmetricKeyType)
+    /// Keys of the algorithm cannot be encoded as this private key format.
+    case unsupportedPrivateKeyFormat(PrivateKeyFormat, any AsymmetricAlgorithm.Type)
+    /// Keys of the algorithm cannot be encoded as this public key format.
+    case unsupportedPublicKeyFormat(PublicKeyFormat, any AsymmetricAlgorithm.Type)
     /// The key is not of the algorithm the operation requires.
-    case keyTypeMismatch(expected: AsymmetricKeyType, actual: AsymmetricKeyType)
+    case algorithmMismatch(expected: any AsymmetricAlgorithm.Type, actual: any AsymmetricAlgorithm.Type)
     /// The requested key size is out of range.
     case invalidKeySize(Int)
     /// The input is not a well-formed, valid key.
@@ -29,12 +29,12 @@ public enum AsymmetricCryptographyError: Error, Equatable, Sendable, CustomStrin
         switch self {
         case let .unsupportedAlgorithm(name):
             "Unsupported key algorithm: \(name)"
-        case let .unsupportedPrivateKeyFormat(format, type):
-            "\(type) private keys cannot be encoded as \(format)"
-        case let .unsupportedPublicKeyFormat(format, type):
-            "\(type) public keys cannot be encoded as \(format)"
-        case let .keyTypeMismatch(expected, actual):
-            "Expected key type \(expected), got \(actual)"
+        case let .unsupportedPrivateKeyFormat(format, algorithm):
+            "\(algorithm.displayName) private keys cannot be encoded as \(format)"
+        case let .unsupportedPublicKeyFormat(format, algorithm):
+            "\(algorithm.displayName) public keys cannot be encoded as \(format)"
+        case let .algorithmMismatch(expected, actual):
+            "Expected algorithm \(expected.displayName), got \(actual.displayName)"
         case let .invalidKeySize(bits):
             "Invalid key size: \(bits) bits"
         case .invalidKeyData:
@@ -47,6 +47,36 @@ public enum AsymmetricCryptographyError: Error, Equatable, Sendable, CustomStrin
             "Unsupported key encryption: \(name)"
         case let .openSSLFailure(message):
             "OpenSSL failure: \(message)"
+        }
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs, rhs) {
+        case let (.unsupportedAlgorithm(lhs), .unsupportedAlgorithm(rhs)):
+            lhs == rhs
+        case let (
+            .unsupportedPrivateKeyFormat(lhsFormat, lhsAlgorithm),
+            .unsupportedPrivateKeyFormat(rhsFormat, rhsAlgorithm)
+        ):
+            lhsFormat == rhsFormat && lhsAlgorithm == rhsAlgorithm
+        case let (
+            .unsupportedPublicKeyFormat(lhsFormat, lhsAlgorithm),
+            .unsupportedPublicKeyFormat(rhsFormat, rhsAlgorithm)
+        ):
+            lhsFormat == rhsFormat && lhsAlgorithm == rhsAlgorithm
+        case let (.algorithmMismatch(lhsExpected, lhsActual), .algorithmMismatch(rhsExpected, rhsActual)):
+            lhsExpected == rhsExpected && lhsActual == rhsActual
+        case let (.invalidKeySize(lhs), .invalidKeySize(rhs)):
+            lhs == rhs
+        case (.invalidKeyData, .invalidKeyData), (.passphraseRequired, .passphraseRequired),
+             (.incorrectPassphrase, .incorrectPassphrase):
+            true
+        case let (.unsupportedEncryption(lhs), .unsupportedEncryption(rhs)):
+            lhs == rhs
+        case let (.openSSLFailure(lhs), .openSSLFailure(rhs)):
+            lhs == rhs
+        default:
+            false
         }
     }
 }

@@ -27,6 +27,7 @@ lists every source-breaking change and every change in runtime behaviour, with w
 | `TraceSetToLogger(session:options:)` | Removed; use `TraceSetHandler` and `Trace` |
 | `ReferenceCache.close()` | Removed; release the cache, or call `removeAll()` |
 | Deprecated `SwiftSFTP_Curve25519`, `OpenSSHKeyPair` | Removed; use `AsymmetricCryptography.EdDSA.Ed25519` with `PrivateKey` and `PublicKey` |
+| `AsymmetricKeyType`, the keys' `type`, `keyTypeMismatch` | Removed; the keys' `algorithm` is an `AsymmetricAlgorithm` type, and `algorithmMismatch` |
 | `SFTPClientInvalidConfig.authenticationFailed(_:)` | `UserAuthenticationError` |
 | File sizes, byte counts, and offsets as `Int64` (`TransferProgress`, `directorySize`, `set(size:)`, `upTo:`, `createZeros(length:)`) | `FileSize` and `FileOffset`, both `UInt64` |
 | `getServerHostKey(openSocketIn:timeOut:shortHandForm:)` | `getServerHostKey(_:timeOut:)`, always a `known_hosts` line |
@@ -420,12 +421,29 @@ on key text. Parse the key instead: a key that parses is valid, and the error sa
 | `s.isValid_PublicKey` | `PublicKey(string: s) != nil` |
 | `s.isValidForSSH_PrivateKey(passphrase: p)` | `(try? PrivateKey(string: s, passphrase: p))?.validForSSHAuth == true` |
 | `s.isValidForSSH_PublicKey` | `(try? PublicKey(string: s))?.validForSSHAuth == true` |
-| `s.privateKeyType(passphrase: p)`, `s.publicKeyType` | `try? PrivateKey(string: s, passphrase: p).type`, `try? PublicKey(string: s).type` |
-| `s.isValid_P256_PrivateKey`, `s.isValid_RSA_PublicKey`, … | Compare `.type` with `.ecdsaP256`, `.rsa`, … |
+| `s.privateKeyType(passphrase: p)`, `s.publicKeyType` | `try? PrivateKey(string: s, passphrase: p).algorithm`, `try? PublicKey(string: s).algorithm` |
+| `s.isValid_P256_PrivateKey`, `s.isValid_RSA_PublicKey`, … | Compare `.algorithm` with `AsymmetricCryptography.ECDSA.P256.self`, `AsymmetricCryptography.RSA.self`, … |
 | the `password:` variants | The `passphrase:` initializers |
 
 `String.isValid_HostKey` stays; `isValid_ShortHandHostKey` is removed (see
 [Host keys are `known_hosts` lines](#host-keys-are-known_hosts-lines)).
+
+## Key algorithms are `AsymmetricAlgorithm` types
+
+`AsymmetricKeyType` is removed. A key's algorithm is the namespace type you generate keys with, which conforms to
+`AsymmetricAlgorithm`, so `PrivateKey`, `PublicKey`, and `AsymmetricKeyPair` have an `algorithm` of type
+`any AsymmetricAlgorithm.Type` in place of `type`.
+
+| 3.24 | 4.0 |
+|------|-----|
+| `key.type == .ed25519`, `.ecdsaP256`, `.rsa`, … | `key.algorithm == AsymmetricCryptography.EdDSA.Ed25519.self`, `ECDSA.P256.self`, `RSA.self`, … |
+| `AsymmetricKeyType.allCases` | `AsymmetricCryptography.allAlgorithms` |
+| `type.openSSHName`, `type.isAvailable` | The algorithm's static `openSSHName` and `isAvailable`, as `AsymmetricCryptography.RSA.openSSHName` |
+| `type.openSSHName != nil` | The algorithm's static `canBeUsedForSSHAuth` |
+| `AsymmetricCryptographyError.keyTypeMismatch(expected:actual:)` | `.algorithmMismatch(expected:actual:)` |
+| `unsupportedPrivateKeyFormat` / `unsupportedPublicKeyFormat` carrying an `AsymmetricKeyType` | The same cases, carrying the algorithm |
+
+`AsymmetricKeyType` was `Codable`; store the key itself, which encodes as DER, or a name of your own.
 
 ## `contentsOfDirectory` is now `listDirectory`
 
@@ -706,7 +724,8 @@ sizes in `set(size:owner:date:permissions:)`, `createZeros(file:length:)`, and `
    `preflightConfigurationCheck` where you created a client only to validate its configuration.
 6. Replace `PrivateKeySet`, `PrivateKeyString`, `PrivateKeyFile`, `.privateKeyFile`, and `.privateKeyString` with
    `PrivateKey` and `.privateKey` / `.privateKeys([PrivateKey])`; handle key errors where you create the keys.
-7. Replace the `isValid_…` and `isValidForSSH_…` checks on key text with `PrivateKey` / `PublicKey` and `validForSSHAuth`.
+7. Replace the `isValid_…` and `isValidForSSH_…` checks on key text with `PrivateKey` / `PublicKey` and `validForSSHAuth`;
+   replace `AsymmetricKeyType` and the keys' `type` with `AsymmetricAlgorithm` types and the keys' `algorithm`.
 8. Rename `contentsOfDirectory` to `listDirectory`.
 9. Remove `await cache.close()`; call `removeAll()` where you want the bytes gone at once.
 10. Remove `catch` and `switch` cases for `AlreadyClosed`, `NotLoggedIn`, and the removed enum cases; fix any race they

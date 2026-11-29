@@ -107,7 +107,7 @@ extension SFTPClient {
     private static func checkUsableForSSH(_ key: PrivateKey) throws(SFTPClientInvalidConfig) {
         guard SSHUserKeyAlgorithm(privateKey: key) != nil else {
             throw SFTPClientInvalidConfig.invalidPrivateKey(
-                AsymmetricCryptographyError.unsupportedAlgorithm("\(key.type)")
+                AsymmetricCryptographyError.unsupportedAlgorithm(key.algorithm.displayName)
             )
         }
     }

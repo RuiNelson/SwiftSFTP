@@ -2,18 +2,30 @@
 import Foundation
 import Testing
 
+private typealias AC = AsymmetricCryptography
+
 @Suite("Asymmetric keys")
 struct AsymmetricTests {
     private static let passphrase = KeyValidationTestData.testPassword
 
-    private static let openSSHTypes: [AsymmetricKeyType] = [.ed25519, .ecdsaP256, .ecdsaP384, .ecdsaP521, .rsa]
+    private static let openSSHAlgorithms: [any AsymmetricAlgorithm.Type] = [
+        AC.EdDSA.Ed25519.self,
+        AC.ECDSA.P256.self,
+        AC.ECDSA.P384.self,
+        AC.ECDSA.P521.self,
+        AC.RSA.self,
+    ]
 
-    /// Key types every supported OpenSSL (3.0 or later) provides.
-    private static let classicTypes: [AsymmetricKeyType] = [.ed25519, .ed448, .ecdsaP256, .ecdsaP384, .ecdsaP521, .rsa]
+    /// Algorithms every supported OpenSSL (3.0 or later) provides.
+    private static let classicAlgorithms: [any AsymmetricAlgorithm.Type] = [AC.EdDSA.Ed448.self] + openSSHAlgorithms
 
-    /// Key types the linked OpenSSL provides: all of them with the bundled OpenSSL, but not ML-DSA or SLH-DSA with a
+    /// Algorithms the linked OpenSSL provides: all of them with the bundled OpenSSL, but not ML-DSA or SLH-DSA with a
     /// system OpenSSL on Linux older than 3.5.
-    private static let availableTypes = AsymmetricKeyType.allCases.filter(\.isAvailable)
+    ///
+    /// A closure, not a key path: `\.isAvailable` through `any AsymmetricAlgorithm.Type` crashes the Swift 6.4
+    /// compiler.
+    // swiftformat:disable:next preferKeyPath
+    private static let availableAlgorithms = AC.allAlgorithms.filter { $0.isAvailable }
 
     /// Whether the tests link the OpenSSL bundled with SwiftSFTP rather than the system's, as on Linux.
     private static let usesBundledOpenSSL: Bool = {
@@ -24,44 +36,77 @@ struct AsymmetricTests {
         #endif
     }()
 
-    private static let traditionalPEMTypes: [AsymmetricKeyType] = [.ecdsaP256, .ecdsaP384, .ecdsaP521, .rsa]
+    private static let traditionalPEMAlgorithms: [any AsymmetricAlgorithm.Type] = [
+        AC.ECDSA.P256.self,
+        AC.ECDSA.P384.self,
+        AC.ECDSA.P521.self,
+        AC.RSA.self,
+    ]
+
+    // MARK: - Algorithms
+
+    @Test("allAlgorithms lists each algorithm once, and only the OpenSSH ones have an OpenSSH name")
+    func allAlgorithms() {
+        #expect(Set(AC.allAlgorithms.map(ObjectIdentifier.init)).count == 21)
+        // swiftformat:disable:next preferKeyPath
+        #expect(AC.allAlgorithms.filter { $0.canBeUsedForSSHAuth }.map(ObjectIdentifier.init)
+            == Self.openSSHAlgorithms.map(ObjectIdentifier.init))
+        // swiftformat:disable:next preferKeyPath
+        #expect(Self.openSSHAlgorithms.map { $0.openSSHName } == [
+            "ssh-ed25519",
+            "ecdsa-sha2-nistp256",
+            "ecdsa-sha2-nistp384",
+            "ecdsa-sha2-nistp521",
+            "ssh-rsa",
+        ])
+        for algorithm in AC.allAlgorithms {
+            #expect(algorithm.canBeUsedForSSHAuth == (algorithm.openSSHName != nil))
+            if let name = algorithm.openSSHName {
+                #expect(isSameAlgorithm(AC.algorithm(openSSHName: name), algorithm))
+            }
+        }
+    }
 
     // MARK: - Generation and round trips
 
     @Test(
-        "every key type is available in the bundled OpenSSL",
+        "every algorithm is available in the bundled OpenSSL",
         .enabled(if: usesBundledOpenSSL),
-        arguments: AsymmetricKeyType.allCases
+        arguments: AC.allAlgorithms
     )
-    func available(type: AsymmetricKeyType) {
-        #expect(type.isAvailable)
+    func available(algorithm: any AsymmetricAlgorithm.Type) {
+        // `#expect(algorithm.isAvailable)` does not compile; see isSameAlgorithm.
+        let isAvailable = algorithm.isAvailable
+        #expect(isAvailable)
     }
 
-    @Test("classic key types are available with any supported OpenSSL", arguments: classicTypes)
-    func classicTypesAvailable(type: AsymmetricKeyType) {
-        #expect(type.isAvailable)
+    @Test("classic algorithms are available with any supported OpenSSL", arguments: classicAlgorithms)
+    func classicAlgorithmsAvailable(algorithm: any AsymmetricAlgorithm.Type) {
+        // `#expect(algorithm.isAvailable)` does not compile; see isSameAlgorithm.
+        let isAvailable = algorithm.isAvailable
+        #expect(isAvailable)
     }
 
-    @Test("generates key pairs of the requested type", arguments: availableTypes)
-    func generate(type: AsymmetricKeyType) async throws {
-        let pair = try await TestKeyPairs.fresh(type)
-        #expect(pair.type == type)
-        #expect(pair.publicKey.type == type)
+    @Test("generates key pairs of the requested algorithm", arguments: availableAlgorithms)
+    func generate(algorithm: any AsymmetricAlgorithm.Type) async throws {
+        let pair = try await TestKeyPairs.fresh(algorithm)
+        #expect(isSameAlgorithm(pair.algorithm, algorithm))
+        #expect(isSameAlgorithm(pair.publicKey.algorithm, algorithm))
         #expect(pair.privateKey.publicKey == pair.publicKey)
-        let other = try await TestKeyPairs.fresh(type)
+        let other = try await TestKeyPairs.fresh(algorithm)
         #expect(other.privateKey != pair.privateKey)
     }
 
-    @Test("DER round trip", arguments: availableTypes)
-    func derRoundTrip(type: AsymmetricKeyType) async throws {
-        let pair = try await TestKeyPairs.shared(type)
+    @Test("DER round trip", arguments: availableAlgorithms)
+    func derRoundTrip(algorithm: any AsymmetricAlgorithm.Type) async throws {
+        let pair = try await TestKeyPairs.shared(algorithm)
         #expect(try PrivateKey(derRepresentation: pair.privateKey.derRepresentation) == pair.privateKey)
         #expect(try PublicKey(derRepresentation: pair.publicKey.derRepresentation) == pair.publicKey)
     }
 
-    @Test("PKCS#8 round trip, plain and encrypted", arguments: availableTypes)
-    func pkcs8RoundTrip(type: AsymmetricKeyType) async throws {
-        let key = try await TestKeyPairs.shared(type).privateKey
+    @Test("PKCS#8 round trip, plain and encrypted", arguments: availableAlgorithms)
+    func pkcs8RoundTrip(algorithm: any AsymmetricAlgorithm.Type) async throws {
+        let key = try await TestKeyPairs.shared(algorithm).privateKey
 
         let plain = try key.encode(format: .pkcs8)
         #expect(plain.hasPrefix("-----BEGIN PRIVATE KEY-----"))
@@ -76,20 +121,22 @@ struct AsymmetricTests {
         }
     }
 
-    @Test("public PEM round trip", arguments: availableTypes)
-    func publicPEMRoundTrip(type: AsymmetricKeyType) async throws {
-        let publicKey = try await TestKeyPairs.shared(type).publicKey
+    @Test("public PEM round trip", arguments: availableAlgorithms)
+    func publicPEMRoundTrip(algorithm: any AsymmetricAlgorithm.Type) async throws {
+        let publicKey = try await TestKeyPairs.shared(algorithm).publicKey
         let pem = try publicKey.encode(format: .pem)
         #expect(pem.hasPrefix("-----BEGIN PUBLIC KEY-----"))
         #expect(try PublicKey(string: pem) == publicKey)
     }
 
-    @Test("OpenSSH round trip, plain and encrypted", arguments: openSSHTypes)
-    func openSSHRoundTrip(type: AsymmetricKeyType) async throws {
-        let pair = try await TestKeyPairs.shared(type)
+    @Test("OpenSSH round trip, plain and encrypted", arguments: openSSHAlgorithms)
+    func openSSHRoundTrip(algorithm: any AsymmetricAlgorithm.Type) async throws {
+        let pair = try await TestKeyPairs.shared(algorithm)
 
         let publicLine = try pair.publicKey.encode(format: .openSSH)
-        #expect(try publicLine.hasPrefix("\(#require(type.openSSHName)) "))
+        // `#require(algorithm.openSSHName)` does not compile; see isSameAlgorithm.
+        let openSSHName = algorithm.openSSHName
+        #expect(try publicLine.hasPrefix("\(#require(openSSHName)) "))
         #expect(PublicKey(publicLine) != nil)
         #expect("127.0.0.1 \(publicLine)".isValid_HostKey)
         #expect(try PublicKey(string: publicLine) == pair.publicKey)
@@ -109,10 +156,10 @@ struct AsymmetricTests {
         }
     }
 
-    @Test("algorithm-specific PEM round trip, plain and encrypted", arguments: traditionalPEMTypes)
-    func traditionalPEMRoundTrip(type: AsymmetricKeyType) async throws {
-        let key = try await TestKeyPairs.shared(type).privateKey
-        let header = type == .rsa ? "-----BEGIN RSA PRIVATE KEY-----" : "-----BEGIN EC PRIVATE KEY-----"
+    @Test("algorithm-specific PEM round trip, plain and encrypted", arguments: traditionalPEMAlgorithms)
+    func traditionalPEMRoundTrip(algorithm: any AsymmetricAlgorithm.Type) async throws {
+        let key = try await TestKeyPairs.shared(algorithm).privateKey
+        let header = algorithm == AC.RSA.self ? "-----BEGIN RSA PRIVATE KEY-----" : "-----BEGIN EC PRIVATE KEY-----"
 
         let plain = try key.encode(format: .pem)
         #expect(plain.hasPrefix(header))
@@ -135,19 +182,19 @@ struct AsymmetricTests {
 
     // MARK: - Unsupported combinations
 
-    @Test("formats the key type does not define are rejected", arguments: availableTypes)
-    func unsupportedFormats(type: AsymmetricKeyType) async throws {
-        let pair = try await TestKeyPairs.shared(type)
-        if !Self.openSSHTypes.contains(type) {
-            #expect(throws: AsymmetricCryptographyError.unsupportedPrivateKeyFormat(.openSSH, type)) {
+    @Test("formats the algorithm does not define are rejected", arguments: availableAlgorithms)
+    func unsupportedFormats(algorithm: any AsymmetricAlgorithm.Type) async throws {
+        let pair = try await TestKeyPairs.shared(algorithm)
+        if !Self.openSSHAlgorithms.contains(where: { $0 == algorithm }) {
+            #expect(throws: AsymmetricCryptographyError.unsupportedPrivateKeyFormat(.openSSH, algorithm)) {
                 try pair.privateKey.encode(format: .openSSH)
             }
-            #expect(throws: AsymmetricCryptographyError.unsupportedPublicKeyFormat(.openSSH, type)) {
+            #expect(throws: AsymmetricCryptographyError.unsupportedPublicKeyFormat(.openSSH, algorithm)) {
                 try pair.publicKey.encode(format: .openSSH)
             }
         }
-        if !Self.traditionalPEMTypes.contains(type) {
-            #expect(throws: AsymmetricCryptographyError.unsupportedPrivateKeyFormat(.pem, type)) {
+        if !Self.traditionalPEMAlgorithms.contains(where: { $0 == algorithm }) {
+            #expect(throws: AsymmetricCryptographyError.unsupportedPrivateKeyFormat(.pem, algorithm)) {
                 try pair.privateKey.encode(format: .pem)
             }
         }
@@ -163,16 +210,21 @@ struct AsymmetricTests {
         }
     }
 
-    @Test("derivePublicKey checks the key type")
+    @Test("derivePublicKey checks the algorithm")
     func derivePublicKey() throws {
-        let pair = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair()
-        #expect(try AsymmetricCryptography.EdDSA.Ed25519.derivePublicKey(from: pair.privateKey) == pair)
-        #expect(throws: AsymmetricCryptographyError.keyTypeMismatch(expected: .ecdsaP256, actual: .ed25519)) {
-            try AsymmetricCryptography.ECDSA.P256.derivePublicKey(from: pair.privateKey)
+        let pair = try AC.EdDSA.Ed25519.generateKeyPair()
+        let mismatch = AsymmetricCryptographyError.algorithmMismatch(
+            expected: AC.ECDSA.P256.self,
+            actual: AC.EdDSA.Ed25519.self
+        )
+        #expect(try AC.EdDSA.Ed25519.derivePublicKey(from: pair.privateKey) == pair)
+        #expect(throws: mismatch) {
+            try AC.ECDSA.P256.derivePublicKey(from: pair.privateKey)
         }
+        #expect(mismatch.description == "Expected algorithm ECDSA-P256, got ED25519")
         #expect(
-            AsymmetricCryptographyError.keyTypeMismatch(expected: .ecdsaP256, actual: .ed25519).description
-                == "Expected key type ecdsaP256, got ed25519"
+            AsymmetricCryptographyError.unsupportedPrivateKeyFormat(.openSSH, AC.SLHDSA.SHA2_128s.self).description
+                == "SLH-DSA-SHA2-128s private keys cannot be encoded as openSSH"
         )
     }
 
@@ -211,46 +263,46 @@ struct AsymmetricTests {
     @Test("PEM fixtures parse to the matching public key")
     func pemFixtures() throws {
         typealias Fixtures = KeyValidationTestData
-        let fixtures: [(AsymmetricKeyType, String, String, String, String?)] = [
+        let fixtures: [(any AsymmetricAlgorithm.Type, String, String, String, String?)] = [
             (
-                .rsa,
+                AC.RSA.self,
                 Fixtures.RSA.privateKey,
                 Fixtures.RSA.encryptedPrivateKey,
                 Fixtures.RSA.publicKey,
                 Fixtures.RSA.traditionalPrivateKey
             ),
             (
-                .ecdsaP256,
+                AC.ECDSA.P256.self,
                 Fixtures.P256.privateKey,
                 Fixtures.P256.encryptedPrivateKey,
                 Fixtures.P256.publicKey,
                 Fixtures.P256.traditionalPrivateKey
             ),
             (
-                .ecdsaP384,
+                AC.ECDSA.P384.self,
                 Fixtures.P384.privateKey,
                 Fixtures.P384.encryptedPrivateKey,
                 Fixtures.P384.publicKey,
                 Fixtures.P384.traditionalPrivateKey
             ),
             (
-                .ecdsaP521,
+                AC.ECDSA.P521.self,
                 Fixtures.P521.privateKey,
                 Fixtures.P521.encryptedPrivateKey,
                 Fixtures.P521.publicKey,
                 Fixtures.P521.traditionalPrivateKey
             ),
             (
-                .ed25519,
+                AC.EdDSA.Ed25519.self,
                 Fixtures.Curve25519.privateKey,
                 Fixtures.Curve25519.encryptedPrivateKey,
                 Fixtures.Curve25519.publicKey,
                 nil
             ),
         ]
-        for (type, plain, encrypted, publicPEM, traditional) in fixtures {
+        for (algorithm, plain, encrypted, publicPEM, traditional) in fixtures {
             let key = try PrivateKey(string: plain)
-            #expect(key.type == type)
+            #expect(isSameAlgorithm(key.algorithm, algorithm))
             #expect(try key.publicKey == PublicKey(string: publicPEM))
             #expect(try PrivateKey(string: encrypted, passphrase: Fixtures.testPassword) == key)
             if let traditional {
@@ -262,16 +314,16 @@ struct AsymmetricTests {
     @Test("unencrypted OpenSSH fixtures parse")
     func openSSHFixtures() throws {
         typealias Fixtures = KeyValidationTestData
-        let fixtures: [(AsymmetricKeyType, String)] = [
-            (.rsa, Fixtures.RSA.openSSHPrivateKey),
-            (.ecdsaP256, Fixtures.P256.openSSHPrivateKey),
-            (.ecdsaP384, Fixtures.P384.openSSHPrivateKey),
-            (.ecdsaP521, Fixtures.P521.openSSHPrivateKey),
-            (.ed25519, Fixtures.Curve25519.openSSHPrivateKey),
+        let fixtures: [(any AsymmetricAlgorithm.Type, String)] = [
+            (AC.RSA.self, Fixtures.RSA.openSSHPrivateKey),
+            (AC.ECDSA.P256.self, Fixtures.P256.openSSHPrivateKey),
+            (AC.ECDSA.P384.self, Fixtures.P384.openSSHPrivateKey),
+            (AC.ECDSA.P521.self, Fixtures.P521.openSSHPrivateKey),
+            (AC.EdDSA.Ed25519.self, Fixtures.Curve25519.openSSHPrivateKey),
         ]
-        for (type, pem) in fixtures {
+        for (algorithm, pem) in fixtures {
             let key = try PrivateKey(string: pem)
-            #expect(key.type == type)
+            #expect(isSameAlgorithm(key.algorithm, algorithm))
             #expect(try PrivateKey(string: key.encode(format: .openSSH)) == key)
         }
         #expect(
@@ -328,11 +380,11 @@ struct AsymmetricTests {
         return try body(url)
     }
 
-    @Test("public keys read from text and DER files", arguments: availableTypes)
-    func publicKeyFiles(type: AsymmetricKeyType) async throws {
-        let key = try await TestKeyPairs.shared(type).publicKey
+    @Test("public keys read from text and DER files", arguments: availableAlgorithms)
+    func publicKeyFiles(algorithm: any AsymmetricAlgorithm.Type) async throws {
+        let key = try await TestKeyPairs.shared(algorithm).publicKey
         var formats: [PublicKeyFormat] = [.pem]
-        if type.openSSHName != nil {
+        if algorithm.openSSHName != nil {
             formats.append(.openSSH)
         }
         for format in formats {
@@ -342,9 +394,9 @@ struct AsymmetricTests {
         #expect(try Self.withTemporaryFile(key.derRepresentation) { try PublicKey(derFile: $0) } == key)
     }
 
-    @Test("private keys read from text and DER files", arguments: availableTypes)
-    func privateKeyFiles(type: AsymmetricKeyType) async throws {
-        let key = try await TestKeyPairs.shared(type).privateKey
+    @Test("private keys read from text and DER files", arguments: availableAlgorithms)
+    func privateKeyFiles(algorithm: any AsymmetricAlgorithm.Type) async throws {
+        let key = try await TestKeyPairs.shared(algorithm).privateKey
         let encrypted = try key.encode(format: .pkcs8, passphrase: Self.passphrase)
         #expect(try Self.withTemporaryFile(Data(encrypted.utf8)) {
             try PrivateKey(file: $0, passphrase: Self.passphrase)
@@ -384,10 +436,10 @@ struct AsymmetricTests {
         }
     }
 
-    @Test("LosslessStringConvertible round trip", arguments: availableTypes)
-    func losslessStringConvertible(type: AsymmetricKeyType) async throws {
-        let pair = try await TestKeyPairs.shared(type)
-        let publicFormat: PublicKeyFormat = type.openSSHName != nil ? .openSSH : .pem
+    @Test("LosslessStringConvertible round trip", arguments: availableAlgorithms)
+    func losslessStringConvertible(algorithm: any AsymmetricAlgorithm.Type) async throws {
+        let pair = try await TestKeyPairs.shared(algorithm)
+        let publicFormat: PublicKeyFormat = algorithm.openSSHName != nil ? .openSSH : .pem
         #expect(try pair.publicKey.description == (pair.publicKey.encode(format: publicFormat)))
         #expect(PublicKey(pair.publicKey.description) == pair.publicKey)
         #expect(try PublicKey(pair.publicKey.encode(format: .pem)) == pair.publicKey)

@@ -2,6 +2,8 @@
 import Foundation
 import Testing
 
+private typealias AC = AsymmetricCryptography
+
 @Suite("PrivateKey & UserAuthentication")
 struct PrivateKeyTypesTests {
     // MARK: - PrivateKey(file:)
@@ -11,7 +13,7 @@ struct PrivateKeyTypesTests {
         let path = "\(TS.keyPairsRoot)/p256-private-openssh-clear"
         guard FileManager.default.fileExists(atPath: path) else { return }
         let key = try PrivateKey(file: URL(fileURLWithPath: path))
-        #expect(key.type == .ecdsaP256)
+        #expect(isSameAlgorithm(key.algorithm, AC.ECDSA.P256.self))
         #expect(SSHUserKeyAlgorithm(privateKey: key) == .ecdsaP256)
     }
 
@@ -21,7 +23,10 @@ struct PrivateKeyTypesTests {
         guard FileManager.default.fileExists(atPath: path) else { return }
         let url = URL(fileURLWithPath: path)
 
-        #expect(try PrivateKey(file: url, passphrase: TS.keyPassphrase).type == .ed25519)
+        #expect(try isSameAlgorithm(
+            PrivateKey(file: url, passphrase: TS.keyPassphrase).algorithm,
+            AC.EdDSA.Ed25519.self
+        ))
         #expect(throws: (any Error).self) { try PrivateKey(file: url) }
         #expect(throws: (any Error).self) { try PrivateKey(file: url, passphrase: "wrong") }
     }
@@ -54,7 +59,7 @@ struct PrivateKeyTypesTests {
             AsymmetricCryptography.RSA.generateKeyPair(bits: AsymmetricCryptography.RSA.minimumBits),
         ]
         for pair in pairs {
-            #expect(SSHUserKeyAlgorithm(privateKey: pair.privateKey) == SSHUserKeyAlgorithm(keyType: pair.type))
+            #expect(SSHUserKeyAlgorithm(privateKey: pair.privateKey) == SSHUserKeyAlgorithm(algorithm: pair.algorithm))
         }
     }
 
@@ -63,10 +68,10 @@ struct PrivateKeyTypesTests {
         // ML-DSA and SLH-DSA need OpenSSL 3.5, which a system OpenSSL on Linux may predate. (Generating through
         // `any AsymmetricAlgorithm.Type` would be shorter, but crashes the Swift 6.3 compiler.)
         var pairs = try [AsymmetricCryptography.EdDSA.Ed448.generateKeyPair()]
-        if AsymmetricKeyType.mlDSA65.isAvailable {
+        if AsymmetricCryptography.MLDSA.MLDSA65.isAvailable {
             try pairs.append(AsymmetricCryptography.MLDSA.MLDSA65.generateKeyPair())
         }
-        if AsymmetricKeyType.slhDSA_SHA2_128f.isAvailable {
+        if AsymmetricCryptography.SLHDSA.SHA2_128f.isAvailable {
             try pairs.append(AsymmetricCryptography.SLHDSA.SHA2_128f.generateKeyPair())
         }
         for pair in pairs {

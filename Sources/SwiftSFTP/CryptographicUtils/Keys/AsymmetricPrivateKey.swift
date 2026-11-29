@@ -4,11 +4,13 @@ import Foundation
 ///
 /// Parsing checks that the key is consistent: that its private and public halves belong together, so ``publicKey`` is
 /// the key that verifies its signatures. It applies no acceptance policy; for OpenSSH's, use ``validForSSHAuth``.
+///
+/// Two keys are equal when their DER representations are, which determine their algorithm and public key.
 public struct PrivateKey: Sendable, Hashable, Codable {
     /// The key as unencrypted DER-encoded PKCS#8.
     public let derRepresentation: Data
-    /// The key's algorithm and parameters.
-    public let type: AsymmetricKeyType
+    /// The key's algorithm, one of ``AsymmetricCryptography/allAlgorithms``.
+    public let algorithm: any AsymmetricAlgorithm.Type
     /// The public key matching this private key.
     public let publicKey: PublicKey
 
@@ -63,22 +65,22 @@ public struct PrivateKey: Sendable, Hashable, Codable {
 
     /// Wraps a private key read from outside SwiftSFTP, after checking that it is a consistent key of a supported type.
     init(importing key: OpenSSLKey) throws {
-        let type = try key.keyType()
-        if type == .rsa {
+        let algorithm = try key.algorithm()
+        if algorithm == AsymmetricCryptography.RSA.self {
             // OpenSSL's full check also tests the primes for primality, which takes about 100 ms for a 4096-bit key.
             try key.checkRSAKeyPair()
         }
         else {
             try key.checkKey()
         }
-        try self.init(key: key, type: type)
+        try self.init(key: key, algorithm: algorithm)
     }
 
-    /// Wraps `key`, which is already known to be a consistent key of `type`, such as a freshly generated one.
-    init(key: OpenSSLKey, type: AsymmetricKeyType) throws {
-        self.type = type
+    /// Wraps `key`, which is already known to be a consistent key of `algorithm`, such as a freshly generated one.
+    init(key: OpenSSLKey, algorithm: any AsymmetricAlgorithm.Type) throws {
+        self.algorithm = algorithm
         derRepresentation = try key.privateKeyDER()
-        publicKey = try PublicKey(key: key, type: type)
+        publicKey = try PublicKey(key: key, algorithm: algorithm)
     }
 
     /// Encodes the key as text in `format`, encrypted with `passphrase` unless it is `nil` or empty.
@@ -87,10 +89,10 @@ public struct PrivateKey: Sendable, Hashable, Codable {
         let passphrase = passphrase.flatMap { $0.isEmpty ? nil : $0 }
         switch format {
         case .openSSH:
-            return try OpenSSHKeyCodec.encodePrivateKey(key, type: type, passphrase: passphrase)
+            return try OpenSSHKeyCodec.encodePrivateKey(key, algorithm: algorithm, passphrase: passphrase)
         case .pem:
-            guard type == .rsa || type.ecCurve != nil else {
-                throw AsymmetricCryptographyError.unsupportedPrivateKeyFormat(format, type)
+            guard algorithm == AsymmetricCryptography.RSA.self || algorithm is any ECDSAAlgorithm.Type else {
+                throw AsymmetricCryptographyError.unsupportedPrivateKeyFormat(format, algorithm)
             }
             return try key.traditionalPrivateKeyPEM(passphrase: passphrase)
         case .pkcs8:
@@ -111,6 +113,14 @@ public struct PrivateKey: Sendable, Hashable, Codable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(derRepresentation)
+    }
+
+    public static func == (lhs: PrivateKey, rhs: PrivateKey) -> Bool {
+        lhs.derRepresentation == rhs.derRepresentation
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(derRepresentation)
     }
 }
 

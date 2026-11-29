@@ -17,10 +17,10 @@ The main types are:
 | Type | Role |
 |------|------|
 | `AsymmetricCryptography` | One namespace per algorithm (`EdDSA.Ed25519`, `ECDSA.P256`, `RSA`, …), each able to generate keys. |
+| `AsymmetricAlgorithm` | The protocol those algorithms conform to; a key's `algorithm` is one of them. |
 | `PrivateKey` | A private key of any supported algorithm, together with its `publicKey`. |
 | `PublicKey` | A public key of any supported algorithm. |
 | `AsymmetricKeyPair` | A `privateKey` and its `publicKey`, as returned by key generation. |
-| `AsymmetricKeyType` | The algorithm and parameters of a key (`.ed25519`, `.ecdsaP256`, `.rsa`, …). |
 | `String.isValid_HostKey` | `Bool` check for `known_hosts` lines. |
 
 ---
@@ -59,7 +59,7 @@ let rsaPair = try AsymmetricCryptography.RSA.generateKeyPair(bits: 4096)
 ```
 
 Ed448, ML-DSA, and SLH-DSA keys can be generated too, but OpenSSH does not define them, so they cannot be used to
-log in to an SSH server, and they have no `.openSSH` encoding. See [Algorithms](#algorithms) for the full list.
+log in to an SSH server. See [Algorithms](#algorithms) for the full list.
 
 Every namespace conforms to `AsymmetricAlgorithm`, so code can take the algorithm as a parameter:
 
@@ -140,7 +140,7 @@ let pem = try publicKey.encode(format: .pem)               // "-----BEGIN PUBLIC
 let der = publicKey.derRepresentation                      // DER-encoded SubjectPublicKeyInfo
 ```
 
-`privateKey.type` tells you which algorithm the key uses.
+`privateKey.algorithm` tells you which algorithm the key uses.
 
 ### What `PrivateKey(string:passphrase:)` reads
 
@@ -163,7 +163,8 @@ it indefinitely. `ssh-keygen` uses 16 rounds by default.
 ### Requiring a particular algorithm
 
 When the key must be of one algorithm, derive the pair through that algorithm's namespace.
-`derivePublicKey(from:)` returns the `AsymmetricKeyPair` and throws `keyTypeMismatch` for a key of any other type:
+`derivePublicKey(from:)` returns the `AsymmetricKeyPair` and throws `algorithmMismatch` for a key of any other
+algorithm:
 
 ```swift
 let pair = try AsymmetricCryptography.EdDSA.Ed25519.derivePublicKey(from: privateKey)
@@ -215,7 +216,7 @@ import SwiftSFTP
 let keyText = try String(contentsOfFile: "/Users/me/.ssh/id_ecdsa", encoding: .utf8)
 
 let key = try PrivateKey(string: keyText, passphrase: "passphrase")
-key.type            // e.g. .ecdsaP256
+key.algorithm       // e.g. AsymmetricCryptography.ECDSA.P256.self
 key.validForSSHAuth // true when SFTPClient can log in with it
 
 PrivateKey(keyText) // nil when the key is invalid or encrypted
@@ -236,22 +237,28 @@ a trailing comment but without leading options:
 let line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIMQcpIxd7XrCEeqjqair0YJgbOJzhna+0ZqQKFp/w1s user@host"
 
 let key = try PublicKey(string: line)
-key.type            // .ed25519
+key.algorithm       // AsymmetricCryptography.EdDSA.Ed25519.self
 key.validForSSHAuth // true
 ```
 
 ### Checking for a particular algorithm
 
-Compare the key's `type` with the `AsymmetricKeyType` you expect:
+Compare the key's `algorithm` with the algorithm you expect:
 
 ```swift
-if let key = try? PrivateKey(string: keyText, passphrase: "passphrase"), key.type == .ed25519 {
+if let key = try? PrivateKey(string: keyText, passphrase: "passphrase"),
+   key.algorithm == AsymmetricCryptography.EdDSA.Ed25519.self {
     // a decryptable Ed25519 private key
 }
 ```
 
-`type` reports validity only: it is `.rsa` for a 768-bit RSA key. Check `validForSSHAuth` as well when the key is
-meant for SSH.
+`algorithm` reports validity only: it is `AsymmetricCryptography.RSA.self` for a 768-bit RSA key. Check
+`validForSSHAuth` as well when the key is meant for SSH.
+
+In Swift Testing, `#expect(key.algorithm == AsymmetricCryptography.EdDSA.Ed25519.self)` does not compile, because
+the macro cannot take an `any AsymmetricAlgorithm.Type` operand. Compare outside the macro, or with a function of your
+own that does. Filter algorithms with a closure such as `{ $0.isAvailable }`, not a key path: with Swift 6.4,
+`\.isAvailable` on `any AsymmetricAlgorithm.Type` crashes the compiler.
 
 ### Checking that a private and a public key belong together
 
@@ -358,22 +365,23 @@ Wildcard patterns (`*.example.com`) and negations (`!host`) are not accepted.
 
 ### Algorithms
 
-| Namespace | `AsymmetricKeyType` | OpenSSH name |
-|-----------|---------------------|--------------|
-| `AsymmetricCryptography.EdDSA.Ed25519` | `.ed25519` | `ssh-ed25519` |
-| `AsymmetricCryptography.EdDSA.Ed448` | `.ed448` | — |
-| `AsymmetricCryptography.ECDSA.P256` / `P384` / `P521` | `.ecdsaP256` / `.ecdsaP384` / `.ecdsaP521` | `ecdsa-sha2-nistp256` / `384` / `521` |
-| `AsymmetricCryptography.RSA` | `.rsa` | `ssh-rsa` |
-| `AsymmetricCryptography.MLDSA.MLDSA44` / `MLDSA65` / `MLDSA87` | `.mlDSA44` / `.mlDSA65` / `.mlDSA87` | — |
-| `AsymmetricCryptography.SLHDSA.SHA2_128s` … `SHAKE_256f` (12 parameter sets) | `.slhDSA_SHA2_128s` … `.slhDSA_SHAKE_256f` | — |
+| Algorithm | OpenSSH name |
+|-----------|--------------|
+| `AsymmetricCryptography.EdDSA.Ed25519` | `ssh-ed25519` |
+| `AsymmetricCryptography.EdDSA.Ed448` | — |
+| `AsymmetricCryptography.ECDSA.P256` / `P384` / `P521` | `ecdsa-sha2-nistp256` / `384` / `521` |
+| `AsymmetricCryptography.RSA` | `ssh-rsa` |
+| `AsymmetricCryptography.MLDSA.MLDSA44` / `MLDSA65` / `MLDSA87` | — |
+| `AsymmetricCryptography.SLHDSA.SHA2_128s` … `SHAKE_256f` (12 parameter sets) | — |
 
-`AsymmetricKeyType.openSSHName` returns the OpenSSH name, or `nil` when OpenSSH does not define the key type. A single
-RSA key serves both PKCS#1 v1.5 and PSS signatures. SLH-DSA `s` parameter sets make small signatures slowly; `f`
-sets sign fast with larger signatures.
+`AsymmetricCryptography.allAlgorithms` lists every algorithm. Each conforms to `AsymmetricAlgorithm`, whose static
+`openSSHName` returns the OpenSSH name, or `nil` when OpenSSH does not define keys of the algorithm, and whose
+`canBeUsedForSSHAuth` is `true` for the algorithms OpenSSH accepts. A single RSA key serves both PKCS#1 v1.5 and PSS
+signatures. SLH-DSA `s` parameter sets make small signatures slowly; `f` sets sign fast with larger signatures.
 
 ML-DSA and SLH-DSA need OpenSSL 3.5 or later. SwiftSFTP compiles its pinned OpenSSL sources on every supported
-platform, so every algorithm is available on Apple platforms, Linux, and Android. `AsymmetricKeyType.isAvailable`
-reports availability at runtime.
+platform, so every algorithm is available on Apple platforms, Linux, and Android. The static `isAvailable` of each
+algorithm reports availability at runtime.
 
 ### Formats
 
@@ -399,8 +407,8 @@ Key generation, parsing, and encoding throw `AsymmetricCryptographyError`:
 | `incorrectPassphrase` | The passphrase does not decrypt the key. |
 | `unsupportedEncryption(_:)` | An OpenSSH key uses an unsupported cipher or KDF, or more than 1024 bcrypt rounds. |
 | `unsupportedAlgorithm(_:)` | The key's algorithm is not supported; carries its name, such as `X25519` or `ssh-dss`. |
-| `unsupportedPrivateKeyFormat(_:_:)` / `unsupportedPublicKeyFormat(_:_:)` | The key type has no encoding in that format. |
-| `keyTypeMismatch(expected:actual:)` | `derivePublicKey(from:)` received a key of another algorithm. |
+| `unsupportedPrivateKeyFormat(_:_:)` / `unsupportedPublicKeyFormat(_:_:)` | Keys of the algorithm have no encoding in that format. |
+| `algorithmMismatch(expected:actual:)` | `derivePublicKey(from:)` received a key of another algorithm. |
 | `invalidKeySize(_:)` | `RSA.generateKeyPair(bits:)` received a size outside 2048…16384. |
 | `openSSLFailure(_:)` | OpenSSL failed unexpectedly; carries its error queue. |
 

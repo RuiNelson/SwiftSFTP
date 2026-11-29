@@ -58,14 +58,15 @@ struct KeyParsingRegressionTests {
 
     @Test("RSA keys under 1024 bits are valid keys but not valid for SSH")
     func smallRSAKey() throws {
-        let key = try PrivateKey(key: OpenSSLKey.generate(.rsa, rsaBits: 768), type: .rsa)
+        typealias RSA = AsymmetricCryptography.RSA
+        let key = try PrivateKey(key: OpenSSLKey.generate(RSA.self, rsaBits: 768), algorithm: RSA.self)
         let publicLine = try key.publicKey.encode(format: .openSSH)
         let privatePEM = try key.encode(format: .pkcs8)
 
-        #expect(try PublicKey(string: publicLine).type == .rsa)
+        #expect(try isSameAlgorithm(PublicKey(string: publicLine).algorithm, RSA.self))
         #expect(try !PublicKey(string: publicLine).validForSSHAuth)
         #expect(!"127.0.0.1 \(publicLine)".isValid_HostKey)
-        #expect(try PrivateKey(string: privatePEM).type == .rsa)
+        #expect(try isSameAlgorithm(PrivateKey(string: privatePEM).algorithm, RSA.self))
         #expect(try !PrivateKey(string: privatePEM).validForSSHAuth)
         #expect(!key.validForSSHAuth)
         #expect(SSHUserKeyAlgorithm.detect(from: privatePEM) == nil)
@@ -74,7 +75,8 @@ struct KeyParsingRegressionTests {
 
     @Test("a 512-bit RSA host key is rejected even with a large public exponent")
     func tinyRSAHostKey() throws {
-        let key = try PrivateKey(key: OpenSSLKey.generate(.rsa, rsaBits: 512), type: .rsa)
+        typealias RSA = AsymmetricCryptography.RSA
+        let key = try PrivateKey(key: OpenSSLKey.generate(RSA.self, rsaBits: 512), algorithm: RSA.self)
         let hostKey = try key.publicKey.encode(format: .openSSH)
         #expect(!"127.0.0.1 \(hostKey)".isValid_HostKey)
     }
@@ -217,7 +219,7 @@ struct KeyParsingRegressionTests {
         let tampered = String(Self.dsaHostKey.dropLast(2)) + "Q="
         #expect(!"127.0.0.1 \(tampered)".isValid_HostKey)
 
-        // DSA is not an AsymmetricKeyType.
+        // DSA is not an AsymmetricAlgorithm.
         #expect(throws: AsymmetricCryptographyError.unsupportedAlgorithm("ssh-dss")) {
             try PublicKey(string: Self.dsaHostKey)
         }
