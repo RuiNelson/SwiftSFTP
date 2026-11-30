@@ -5,7 +5,7 @@ import PackageDescription
 
 // swiftformat:disable reflowComments
 // BEGIN OPENSSL SOURCE MANIFEST
-// OpenSSL source manifest SHA-256: 0c9323d9f978c77b372e1541e0e883f9f73ecce5da36c68e37dc92a3fa85bbcf
+// OpenSSL source manifest SHA-256: 8cd7f1ebafbedec58b09a4312a856e0ad423ad71265d41f23010bb8f1c57cc4b
 let opensslSourcePaths: [String] = [
     "crypto",
     "providers",

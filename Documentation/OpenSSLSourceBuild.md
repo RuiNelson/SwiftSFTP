@@ -29,6 +29,22 @@ can be slower than architecture-specific assembly, particularly for encryption a
 hashing. Previous transfer benchmarks were measured with the old binary builds and
 are not performance results for this configuration.
 
+## Algorithms that are left out
+
+Only what SwiftSFTP and libssh2 use is built, which takes about a sixth of the sources out of the build and about a
+tenth out of the binary. Left out: ARIA, Camellia, SEED, IDEA, RC2, RC5, MD2, MD4, MDC2, Whirlpool, SM2, SM3, SM4, OCB
+and SIV; TLS, DTLS, QUIC, SRP, PSK, SRTP, SCTP, OCSP, CMS, CT, TS, CMP, HTTP, compression, sockets and engines; the
+key derivation functions of Argon2, KBKDF, Kerberos, IKEv2, SNMP, SRTP, PVK, X9.42 and X9.63; and binary-field curves.
+Kept: AES, ChaCha20-Poly1305, SHA-1, SHA-2 and SHA-3, RSA, DSA, EC, X25519, Ed25519, Ed448, ML-KEM, ML-DSA, SLH-DSA,
+DH, scrypt and PBKDF2, and the legacy provider's 3DES, Blowfish, CAST, RC4, MD5 and RIPEMD-160, which the
+`LegacyAlgorithms` trait and old key files need. The list is `OPTIONS` in `Scripts/generate-openssl-sources.py`, with
+the reason for each group. To bring an algorithm back, remove its `no-` option and regenerate; `Configure` then adds
+its sources and, with assembly, its assembly.
+
+Whether a name is available can be checked with `EVP_CIPHER_fetch`, `EVP_MD_fetch` and `EVP_MAC_fetch` from a test in
+SwiftSFTP's own test target. Nothing in SwiftSFTP loads OpenSSL's legacy provider (`OSSL_PROVIDER_load`), so its
+ciphers (Blowfish, CAST, RC4, single DES) are fetchable only in an application that loads it.
+
 ## Assembly (64-bit Arm and x86-64)
 
 On Apple platforms (macOS, iOS, tvOS, visionOS, Mac Catalyst and their simulators) and on Linux and Android, OpenSSL's
