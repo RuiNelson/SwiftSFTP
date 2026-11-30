@@ -33,6 +33,17 @@ public protocol SFTPFileProtocol: Sendable, Identifiable, AnyObject {
     /// - Throws: `CancellationError`, or libssh2/SFTP errors.
     func read(upTo: Int) async throws -> Data?
 
+    /// Reads from the current file position as much as the client keeps in flight: ``SFTPClientProtocol/readAhead``.
+    ///
+    /// A convenience wrapper around ``read(upTo:)`` whose chunk size is the client's current read-ahead (2 MiB by
+    /// default), so one call fills the whole pipeline. Returns `nil` at EOF or when the file position is past the end.
+    ///
+    /// The default implementation, for conformers that have no client to ask, reads 2 MiB.
+    ///
+    /// - Returns: Up to ``SFTPClientProtocol/readAhead`` bytes, or `nil` at EOF.
+    /// - Throws: `CancellationError`, or libssh2/SFTP errors.
+    func read() async throws -> Data?
+
     /// Reads up to `upTo` bytes from the current file position without reading ahead past `readAheadLimit`.
     ///
     /// Behaves like ``read(upTo:)``, except that the concrete implementation stops requesting data ahead once it
@@ -160,6 +171,10 @@ public protocol SFTPFileProtocol: Sendable, Identifiable, AnyObject {
 }
 
 public extension SFTPFileProtocol {
+    func read() async throws -> Data? {
+        try await read(upTo: SFTPClient.defaultReadAhead)
+    }
+
     func read(upTo: Int, readAheadLimit _: FileOffset?) async throws -> Data? {
         try await read(upTo: upTo)
     }

@@ -353,6 +353,10 @@ extension SFTPFileCore {
         }
     }
 
+    func read() async throws -> Data? {
+        try await read(upTo: parent.readAhead)
+    }
+
     func read(upTo: Int) async throws -> Data? {
         try await read(upTo: upTo, readAheadLimit: nil)
     }

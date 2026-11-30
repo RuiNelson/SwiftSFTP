@@ -1,17 +1,6 @@
 import Foundation
 
 public extension SFTPFileProtocol {
-    /// Reads up to 32 KiB from the current file position.
-    ///
-    /// A convenience wrapper around ``read(upTo:)`` with a default chunk size of 32 KiB. Returns `nil` at EOF or when
-    /// the file position is past the end.
-    ///
-    /// - Returns: Up to 32 KiB of data, or `nil` at EOF.
-    /// - Throws: libssh2/SFTP errors.
-    func read() async throws -> Data? {
-        try await read(upTo: 32 * 1024)
-    }
-
     /// Reads the entire remaining contents from the current file position to EOF.
     ///
     /// Reads in chunks of up to 2 MiB until EOF, large enough for any ``SFTPClientProtocol/readAhead``. If the file

@@ -286,6 +286,10 @@ final class FaultInjectingFile: SFTPFileProtocol {
         set { base.offset = newValue }
     }
 
+    func read() async throws -> Data? {
+        try await base.read()
+    }
+
     func read(upTo: Int) async throws -> Data? {
         try await base.read(upTo: upTo)
     }

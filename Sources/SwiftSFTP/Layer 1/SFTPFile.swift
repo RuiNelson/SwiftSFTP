@@ -41,6 +41,10 @@ public extension SFTPFile {
         set { core.offset = newValue }
     }
 
+    func read() async throws -> Data? {
+        try await core.read()
+    }
+
     func read(upTo: Int) async throws -> Data? {
         try await core.read(upTo: upTo)
     }

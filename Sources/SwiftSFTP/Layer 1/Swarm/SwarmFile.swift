@@ -37,6 +37,10 @@ final class SwarmFile: SFTPFileProtocol, AtomicPositionalIO {
         inner.closed
     }
 
+    func read() async throws -> Data? {
+        try await forward { try await inner.read() }
+    }
+
     func read(upTo: Int) async throws -> Data? {
         try await forward { try await inner.read(upTo: upTo) }
     }

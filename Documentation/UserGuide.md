@@ -683,7 +683,7 @@ while let chunk = try await log.read(upTo: 1024 * 1024) {
 try await log.close()
 ```
 
-`read()`, without an argument, reads up to 32 KiB.
+`read()`, without an argument, reads up to `client.readAhead` bytes: 2 MiB by default.
 
 `offset` is the position, and setting it seeks. Seeking sends nothing to the server: the next read or write starts
 there.
