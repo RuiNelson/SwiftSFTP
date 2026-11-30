@@ -81,7 +81,10 @@ public final class SFTPSwarm: SFTPSwarmProtocol, SFTPClientWithCache {
             clientToServer: [CompressionAlgorithm],
             serverToClient: [CompressionAlgorithm]
         ) = ([], []),
-        cipherPreference: [CipherAlgorithm] = [],
+        cipherPreference: (
+            clientToServer: [CipherAlgorithm],
+            serverToClient: [CipherAlgorithm]
+        ) = ([], []),
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler

@@ -86,7 +86,7 @@ let client = try await SFTPClient(
 | `hostKeyAcceptance` | `HostKeyAcceptance` | `.acceptAny` | Which host keys to trust; see [Host Key Verification](#host-key-verification) |
 | `authentication` | `UserAuthentication` | — | User name and password or private keys; see [Authentication](#authentication) |
 | `compressionPreference` | `(clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm])` | `([], [])` | Compression to offer in each direction; see [SSH compression](#ssh-compression) |
-| `cipherPreference` | `[CipherAlgorithm]` | `[]` | Ciphers to ask for first; see [SSH cipher](#ssh-cipher) |
+| `cipherPreference` | `(clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm])` | `([], [])` | Ciphers to ask for first in each direction; see [SSH cipher](#ssh-cipher) |
 | `loginTimeOut` | `TimeInterval` | `10` | Limit for the whole login, in seconds; see [Timeouts](#timeouts) |
 | `operationsTimeOut` | `TimeInterval?` | `10` | Limit for each blocking call after login; `nil` or `.infinity` for none |
 | `deinitErrorHandler` | `DeinitErrorHandler` | `debugPrintDeinitErrorHandler` | Receives failures of objects that close themselves; see [Closing and Releasing](#closing-and-releasing) |
@@ -208,15 +208,17 @@ AES. Ask for AES-GCM on those destinations:
 let client = try await SFTPClient(
     "sftp.example.com",
     authentication: credentials,
-    cipherPreference: [.aes128GCM, .aes256GCM]
+    cipherPreference: (clientToServer: [.aes128GCM, .aes256GCM], serverToClient: [.aes128GCM, .aes256GCM])
 )
 let negotiated = client.cipher    // (clientToServer: .aes128GCM, serverToClient: .aes128GCM) if the server agreed
 ```
 
-The list runs from most to least preferred and is used for both directions. Duplicates are removed. The ciphers it
-leaves out follow in libssh2's own order, so a server that offers none of the listed ones still connects with another
-cipher: read `client.cipher` when a particular one is required. An empty list, the default, keeps libssh2's order.
-`fork()` and a swarm keep the preference.
+Each list runs from most to least preferred, and the two directions are negotiated independently: `clientToServer`
+covers the data you send, uploads among it, and `serverToClient` the data you receive. Duplicates are removed. The
+ciphers a list leaves out follow in libssh2's own order, so a server that offers none of the listed ones still connects
+with another cipher: read `client.cipher` when a particular one is required. An empty list, the default, keeps
+libssh2's order in that direction. The two directions differ only where the server has a separate cipher list for each;
+OpenSSH has one `Ciphers` option and picks the same cipher for both. `fork()` and a swarm keep the preference.
 
 Do not prefer AES where OpenSSL builds without assembly (Windows, watchOS arm64_32, 32-bit Arm and x86): there portable AES is a
 few times slower than ChaCha20-Poly1305. On a link that is not fast enough for the cipher to matter, for example Wi-Fi,

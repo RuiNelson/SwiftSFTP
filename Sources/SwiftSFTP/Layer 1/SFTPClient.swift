@@ -39,7 +39,7 @@ public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
     let operationsTimeOut: TimeInterval?
     let hostKeyAcceptance: HostKeyAcceptance
     let compressionPreference: (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm])
-    let cipherPreference: [CipherAlgorithm]
+    let cipherPreference: (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm])
     /// Receives the failures of closing on deinitialization: the client's own, and those of the file handles and shell
     /// agents opened from it.
     let deinitErrorHandler: DeinitErrorHandler
@@ -79,7 +79,10 @@ public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
             clientToServer: [CompressionAlgorithm],
             serverToClient: [CompressionAlgorithm]
         ) = ([], []),
-        cipherPreference: [CipherAlgorithm] = [],
+        cipherPreference: (
+            clientToServer: [CipherAlgorithm],
+            serverToClient: [CipherAlgorithm]
+        ) = ([], []),
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
@@ -109,7 +112,10 @@ public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
             clientToServer: [CompressionAlgorithm],
             serverToClient: [CompressionAlgorithm]
         ) = ([], []),
-        cipherPreference: [CipherAlgorithm] = [],
+        cipherPreference: (
+            clientToServer: [CipherAlgorithm],
+            serverToClient: [CipherAlgorithm]
+        ) = ([], []),
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
@@ -137,7 +143,10 @@ public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
             clientToServer: CompressionAlgorithm.sanitizePreferencesArray(compressionPreference.clientToServer),
             serverToClient: CompressionAlgorithm.sanitizePreferencesArray(compressionPreference.serverToClient)
         )
-        self.cipherPreference = cipherPreference.uniqued()
+        self.cipherPreference = (
+            clientToServer: cipherPreference.clientToServer.uniqued(),
+            serverToClient: cipherPreference.serverToClient.uniqued()
+        )
         self.session = prepared.session
         self._knownHosts = prepared.knownHosts
 
@@ -155,7 +164,11 @@ public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
                 .joined(separator: ",")
         )
 
-        Self.configureCiphers(session: session, preference: self.cipherPreference)
+        Self.configureCiphers(
+            session: session,
+            clientToServerPreference: self.cipherPreference.clientToServer,
+            serverToClientPreference: self.cipherPreference.serverToClient
+        )
 
         if let normalizedOperationsTimeOut {
             SessionSetTimeout(session: session, timeoutMilliseconds: normalizedOperationsTimeOut.milliseconds)

@@ -42,7 +42,7 @@ final class FaultInjectingClient: SFTPClientProtocol {
         hostKeyAcceptance: HostKeyAcceptance,
         authentication: UserAuthentication,
         compressionPreference: (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]),
-        cipherPreference: [CipherAlgorithm],
+        cipherPreference: (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]),
         loginTimeOut: TimeInterval,
         operationsTimeOut: TimeInterval?,
         deinitErrorHandler: @escaping DeinitErrorHandler

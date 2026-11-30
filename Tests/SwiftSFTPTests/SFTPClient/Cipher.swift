@@ -4,40 +4,73 @@ import Testing
 
 @Suite("SFTPClient: cipher preference", .serialized)
 struct SFTPClientCipher {
-    /// The preference and the cipher both directions then negotiate with the test server, which offers ChaCha20, both
-    /// GCM ciphers and the three CTR ciphers, but no CBC.
-    static let cases: [(preference: [CipherAlgorithm], negotiated: CipherAlgorithm)] = [
-        ([], .chacha20Poly1305),
-        ([.aes256GCM], .aes256GCM),
-        ([.aes128GCM], .aes128GCM),
-        ([.aes256CTR], .aes256CTR),
-        ([.aes128CTR, .aes256GCM], .aes128CTR),
-        ([.chacha20Poly1305], .chacha20Poly1305),
+    struct Case: CustomTestStringConvertible, Sendable {
+        let clientToServer: [CipherAlgorithm]
+        let serverToClient: [CipherAlgorithm]
+        let negotiatedClientToServer: CipherAlgorithm
+        let negotiatedServerToClient: CipherAlgorithm
+
+        var testDescription: String {
+            "\(clientToServer.map(\.rawValue)) / \(serverToClient.map(\.rawValue))"
+        }
+
+        /// The same preference and result in both directions.
+        init(_ preference: [CipherAlgorithm], _ negotiated: CipherAlgorithm) {
+            self.init(preference, negotiated, preference, negotiated)
+        }
+
+        init(
+            _ clientToServer: [CipherAlgorithm],
+            _ negotiatedClientToServer: CipherAlgorithm,
+            _ serverToClient: [CipherAlgorithm],
+            _ negotiatedServerToClient: CipherAlgorithm
+        ) {
+            self.clientToServer = clientToServer
+            self.serverToClient = serverToClient
+            self.negotiatedClientToServer = negotiatedClientToServer
+            self.negotiatedServerToClient = negotiatedServerToClient
+        }
+    }
+
+    /// What each preference negotiates with the test server, which offers ChaCha20, both GCM ciphers and the three CTR
+    /// ciphers, but no CBC.
+    static let cases: [Case] = [
+        Case([], .chacha20Poly1305),
+        Case([.aes256GCM], .aes256GCM),
+        Case([.aes128GCM], .aes128GCM),
+        Case([.aes256CTR], .aes256CTR),
+        Case([.aes128CTR, .aes256GCM], .aes128CTR),
+        Case([.chacha20Poly1305], .chacha20Poly1305),
         // The server has no CBC: the next preference, then libssh2's default order, take over.
-        ([.aes128CBC, .aes256CBC, .aes128GCM], .aes128GCM),
-        ([.aes128CBC], .chacha20Poly1305),
+        Case([.aes128CBC, .aes256CBC, .aes128GCM], .aes128GCM),
+        Case([.aes128CBC], .chacha20Poly1305),
         // Duplicates keep their first position.
-        ([.aes256GCM, .aes128GCM, .aes256GCM], .aes256GCM),
+        Case([.aes256GCM, .aes128GCM, .aes256GCM], .aes256GCM),
+        // Each direction has its own preference, and an empty one leaves libssh2's order in that direction.
+        Case([.aes256GCM], .aes256GCM, [.chacha20Poly1305], .chacha20Poly1305),
+        Case([.aes128CTR], .aes128CTR, [.aes128GCM], .aes128GCM),
+        Case([.aes128GCM], .aes128GCM, [], .chacha20Poly1305),
+        Case([], .chacha20Poly1305, [.aes256CTR], .aes256CTR),
     ]
 
     @Test(
-        "negotiates the preferred cipher, transfers data, and keeps the preference when forking",
+        "negotiates the preferred cipher of each direction, transfers data, and keeps the preference when forking",
         arguments: cases
     )
-    func cipherPreference(preference: [CipherAlgorithm], negotiated: CipherAlgorithm) async throws {
+    func cipherPreference(_ testCase: Case) async throws {
         let client = try await retryingTransientConnectionFailure {
             try await SFTPClient(
                 TCPLocation(hostname: TS.hostname, port: TS.port),
                 authentication: UserAuthentication(name: TS.testUser, auth: .password(TS.password)),
-                cipherPreference: preference,
+                cipherPreference: (clientToServer: testCase.clientToServer, serverToClient: testCase.serverToClient),
                 loginTimeOut: 5,
                 operationsTimeOut: 5
             )
         }
         do {
             let protocolClient: any SFTPClientProtocol = client
-            #expect(protocolClient.cipher.clientToServer == negotiated)
-            #expect(protocolClient.cipher.serverToClient == negotiated)
+            #expect(protocolClient.cipher.clientToServer == testCase.negotiatedClientToServer)
+            #expect(protocolClient.cipher.serverToClient == testCase.negotiatedServerToClient)
 
             let remotePath = uniqueRemotePath("cipher")
             let file = try await client.openFile([.read, .write, .create, .truncate], path: remotePath)
@@ -62,8 +95,8 @@ struct SFTPClientCipher {
             let fork = try await retryingTransientConnectionFailure {
                 try await client.fork()
             }
-            #expect(fork.cipher.clientToServer == negotiated)
-            #expect(fork.cipher.serverToClient == negotiated)
+            #expect(fork.cipher.clientToServer == testCase.negotiatedClientToServer)
+            #expect(fork.cipher.serverToClient == testCase.negotiatedServerToClient)
             try await fork.close()
         }
         catch {

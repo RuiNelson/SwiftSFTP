@@ -26,19 +26,22 @@ public extension SFTPClient {
 // MARK: Cipher configuration
 
 extension SFTPClient {
-    /// Applies the cipher preference before the handshake. An empty preference leaves libssh2's default order.
+    /// Applies the cipher preferences before the handshake. An empty preference leaves libssh2's default order for its
+    /// direction.
     ///
     /// The preferred ciphers go first, then every other cipher libssh2 supports in its own order, so a server that
-    /// offers none of the preferred ones still connects. If the preference cannot be applied, the connection keeps
+    /// offers none of the preferred ones still connects. If a preference cannot be applied, that direction keeps
     /// libssh2's defaults.
-    static func configureCiphers(session: borrowing LibSSH2Session, preference: [CipherAlgorithm]) {
-        guard !preference.isEmpty else {
-            return
-        }
-
-        let preferred = preference.map(\.rawValue)
-
-        for methodType in [LibSSH2SessionMethodType.encryptClientToServer, .encryptServerToClient] {
+    static func configureCiphers(
+        session: borrowing LibSSH2Session,
+        clientToServerPreference: [CipherAlgorithm],
+        serverToClientPreference: [CipherAlgorithm]
+    ) {
+        for (methodType, preference) in [
+            (LibSSH2SessionMethodType.encryptClientToServer, clientToServerPreference),
+            (.encryptServerToClient, serverToClientPreference),
+        ] where !preference.isEmpty {
+            let preferred = preference.map(\.rawValue)
             let supported = (try? SessionSupportedAlgs(session: session, methodType: methodType)) ?? []
             let names = preferred + supported.filter { !preferred.contains($0) }
             try? SessionMethodPreference(

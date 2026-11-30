@@ -11,7 +11,7 @@ public extension SFTPClientProtocol {
     ///   - url: An `sftp://user:password@host[:port]` URL without a path.
     ///   - hostKeyAcceptance: Host-key policy.
     ///   - compressionPreference: Compression algorithms to offer, in order of preference, for each direction.
-    ///   - cipherPreference: Ciphers to ask for first, in order of preference. See ``SFTPClient/init(_:hostKeyAcceptance:authentication:compressionPreference:cipherPreference:loginTimeOut:operationsTimeOut:deinitErrorHandler:)``.
+    ///   - cipherPreference: Ciphers to ask for first, in order of preference, for each direction. See ``SFTPClient/init(_:hostKeyAcceptance:authentication:compressionPreference:cipherPreference:loginTimeOut:operationsTimeOut:deinitErrorHandler:)``.
     ///   - loginTimeOut: Positive timeout for the connection, handshake, authentication, and SFTP initialization.
     ///   - operationsTimeOut: Positive timeout for ordinary blocking operations, or `nil` for none.
     ///   - deinitErrorHandler: Receives the failures of closing what the client owns when it is released without
@@ -23,7 +23,8 @@ public extension SFTPClientProtocol {
         hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
         compressionPreference:
         (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = ([], []),
-        cipherPreference: [CipherAlgorithm] = [],
+        cipherPreference:
+        (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]) = ([], []),
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
@@ -82,7 +83,8 @@ public extension SFTPClientProtocol {
         hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
         compressionPreference:
         (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = ([], []),
-        cipherPreference: [CipherAlgorithm] = [],
+        cipherPreference:
+        (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]) = ([], []),
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
