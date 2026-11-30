@@ -71,6 +71,11 @@ picks one:
 - The assembly obeys the symbol rules below. Its own symbols are hidden (`.private_extern` or `.hidden`), and the public
   functions it defines (`OPENSSL_cleanse`, `CRYPTO_memcmp`, `AES_encrypt`, `RC4`, ...), like every reference to a
   public function, get the `SwiftSFTP_OpenSSL_` linker names the C headers use.
+- Most x86-64 perlasm scripts run `$CC` to ask what its assembler supports, and write different code for the answer
+  (with or without AVX-512 and IFMA, as instructions or as `.byte` encodings). The snapshot must not depend on the
+  machine that generates it, so the generator runs `make` with a `CC` of its own (`FIXED_CC`) that always reports an
+  assembler with every feature, and `--check` gives the same result on macOS and on Linux. clang, the assembler
+  SwiftPM uses on every destination, supports all of it; the CPU's features are still checked at run time.
 - On Mach-O the generator writes the one common symbol (`OPENSSL_ia32cap_P`) as a zero-filled definition. Apple's
   linker crashes in the partial link SwiftPM makes of a C target when an object with debug information holds a common
   symbol and code.
