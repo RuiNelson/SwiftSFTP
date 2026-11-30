@@ -300,7 +300,7 @@ use `git clone --recurse-submodules` when checking out this repository manually.
 The package includes a privacy manifest for the SDK's file metadata access. Applications
 remain responsible for their own data practices and privacy declarations.
 See [OpenSSL source maintenance](Documentation/OpenSSLSourceBuild.md) for the pinned
-configuration, updating instructions, and the portable C performance tradeoff.
+configuration, the assembly, updating instructions, and the portable C fallback.
 
 ### Crypto coexistence
 
@@ -347,8 +347,8 @@ same two machines for 15 seconds in each direction, with no SSH or SFTP involved
 each chart. The link is not symmetric: it carried 209 Mbit/s (24.91 MiB/s) from the Mac to the server and
 191 Mbit/s (22.77 MiB/s) back, which is why every client downloads more slowly than it uploads.
 
-SwiftSFTP used its default 2 MiB read-ahead and write-ahead windows and was built with the portable
-OpenSSL configuration SwiftPM produces (see [Source distribution](#source-distribution)). Random data
+SwiftSFTP used its default 2 MiB read-ahead and write-ahead windows and was built with portable-C OpenSSL,
+before OpenSSL's assembly was built (see [Source distribution](#source-distribution)). Random data
 keeps compression from affecting the result.
 
 ### Results
