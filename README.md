@@ -20,7 +20,7 @@ Whether you need to quickly upload files, manage a remote filesystem, or build a
 
 - **Ergonomic API**: High-level abstractions over SFTP and SSH functionalities using modern Swift concurrency (`async/await`).
 - **Solid Base**: Built on top of `libssh2` and OpenSSL, compiled from pinned C sources by SwiftPM on every supported platform.
-- **Fast**: Outperforms other Swift SFTP clients — 5.3× upload and 2.8× download over one connection, keeping up to 2 MiB in flight per connection; a swarm spreads large transfers over several connections when a link has headroom; see [Benchmarks](#benchmarks).
+- **Fast**: Outperforms other Swift SFTP clients — 5.0× upload and 2.9× download over one connection, keeping up to 2 MiB in flight per connection; a swarm spreads large transfers over several connections when a link has headroom; see [Benchmarks](#benchmarks).
 - **Resumable Transfers**: `upload` / `download` continue an interrupted transfer with `resume: true`. An `SFTPClient` writes the destination directly and appends what it is missing; a swarm sends a file above its `smallFileThreshold` (10 MiB by default) in stripes into a temporary file, renamed into place once complete, which the next call continues where it stopped; see [Uploading and Downloading](Documentation/UserGuide.md#uploading-and-downloading).
 - **Connection Swarms**: `SFTPSwarm` keeps several connections to one server open and uses them as one client: each operation goes to a free connection, large transfers are split into stripes across all of them, broken connections are replaced, and auto-tune finds the number of connections that is fastest; see [Swarms of Connections](Documentation/UserGuide.md#swarms-of-connections).
 - **Block-Level Cache (optional)**: Keeps what a client reads from the server so that reading it again costs nothing: attach a `ReferenceCache` in two lines, choose the memory budget, replace the storage backend, or plug in a custom cache; see [Block-Level Cache](Documentation/BlockLevelCache.md).
@@ -315,7 +315,7 @@ consumer test and the optional official MEGA artifact check.
 
 ## Benchmarks
 
-On a Wi-Fi network, SwiftSFTP uploaded a 100 MiB file 5.3× faster and downloaded it 2.8× faster than
+On a Wi-Fi network, SwiftSFTP uploaded a 100 MiB file 5.0× faster and downloaded it 2.9× faster than
 [Citadel 0.12.1](https://github.com/orlandos-nl/Citadel), another Swift SFTP library, over a single
 connection. Much of that gap comes from how the two clients use the connection: SwiftSFTP keeps up to
 2 MiB of data in flight per connection, while the Citadel transfer path used in this benchmark waits
@@ -329,8 +329,8 @@ so consumers get these optimizations without having to implement them themselves
 compare the transfer paths used here; they do not establish Citadel's maximum achievable throughput.
 
 <p>
-  <img src="Documentation/benchmark-upload.svg" alt="Animated upload throughput, one dot per configuration crossing its track in the time of one run: Citadel 5.05 MiB/s (baseline), SwiftSFTP over one connection 26.55 MiB/s (+426%)" width="380" />
-  <img src="Documentation/benchmark-download.svg" alt="Animated download throughput, one dot per configuration crossing its track in the time of one run: Citadel 7.94 MiB/s (baseline), SwiftSFTP over one connection 22.36 MiB/s (+182%)" width="380" />
+  <img src="Documentation/benchmark-upload.svg" alt="Animated upload throughput as a share of the raw TCP throughput iperf3 measured on the same link: iperf3 24.91 MiB/s (baseline, 100%), SwiftSFTP over one connection 24.88 MiB/s (99.9%), SwiftSFTP over a swarm of 3 connections 25.59 MiB/s (102.7%), Citadel 4.94 MiB/s (19.8%)" width="380" />
+  <img src="Documentation/benchmark-download.svg" alt="Animated download throughput as a share of the raw TCP throughput iperf3 measured on the same link: iperf3 22.77 MiB/s (baseline, 100%), SwiftSFTP over one connection 22.53 MiB/s (99.0%), SwiftSFTP over a swarm of 3 connections 22.38 MiB/s (98.3%), Citadel 7.90 MiB/s (34.7%)" width="380" />
 </p>
 
 ### How the test was run
@@ -342,18 +342,30 @@ buffer sizes and options in the benchmark source. Every configuration ran three 
 is reported, so an unrelated Wi-Fi hiccup is less likely to decide the result. Each transfer was
 verified to have the expected 100 MiB size.
 
+To show what the link itself can carry, [iperf3](https://iperf.fr) measured raw TCP throughput between the
+same two machines for 15 seconds in each direction, with no SSH or SFTP involved. It is the baseline of
+each chart. The link is not symmetric: it carried 209 Mbit/s (24.91 MiB/s) from the Mac to the server and
+191 Mbit/s (22.77 MiB/s) back, which is why every client downloads more slowly than it uploads.
+
 SwiftSFTP used its default 2 MiB read-ahead and write-ahead windows and was built with the portable
 OpenSSL configuration SwiftPM produces (see [Source distribution](#source-distribution)). Random data
 keeps compression from affecting the result.
 
 ### Results
 
-In each chart a dot runs back and forth along its track at a speed proportional to the throughput (one
-round trip per second for every 10 MiB/s), so a faster dot is a faster transfer. The SwiftSFTP dots use
-plain `upload` / `download` over one connection. The time under each track is for the full 100 MiB file.
+Each chart starts with the iperf3 baseline (100%) and shows every client as a share of it. A dot runs back
+and forth along its track at a speed proportional to the throughput, the baseline's dot making one round
+trip per second, so a faster dot is a faster transfer. The SwiftSFTP dots use
+plain `upload` / `download`, over one connection and over an `SFTPSwarm` of three connections, the count
+`autoTuneForUpload` and `autoTuneForDownload` chose on this link. The time under each track is for the full
+100 MiB file.
 
-Over one connection, SwiftSFTP uploads 5.3× and downloads 2.8× as fast as Citadel. The charts express
-improvement as a percentage increase over Citadel; +426% is the same as 5.3× faster. The dots move only in
+Over one connection, SwiftSFTP reaches 99.9% of the link's raw TCP throughput on upload and 99.0% on
+download, despite SSH encryption and the SFTP protocol on top; Citadel reaches 19.8% and 34.7%. That makes
+SwiftSFTP 5.0× as fast on upload and 2.9× as fast on download. Because one connection already fills this
+link, the swarm has little left to gain: 102.7% on upload, a little above iperf3's single TCP stream since
+three streams share the link, and 98.3% on download (see
+[When more connections help](#when-more-connections-help)). The dots move only in
 viewers that play animated SVG; with reduced motion requested, each one rests at the end of its track.
 
 ### Why one connection is faster
@@ -426,7 +438,7 @@ Use release builds for throughput measurements. See
 [Finding the best number of connections](Documentation/UserGuide.md#finding-the-best-number-of-connections)
 for the auto-tune API and [the Benchmark README](Benchmark/README.md) for server setup and options.
 
-These figures describe one Wi-Fi network, one server, and one moment in October 2026. Interference,
+These figures describe one Wi-Fi network, one server, and one moment in November 2026. Interference,
 round-trip time, server disk speed, SSH cipher, and other traffic all move them, so treat them as a
 demonstration of the mechanism rather than a promise for your deployment.
 

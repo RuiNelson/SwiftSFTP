@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Generate the animated benchmark charts of the README (Documentation/benchmark-{upload,download}.svg).
 
-Each configuration is a dot running back and forth along a track. The dot's speed is proportional to the measured
-throughput: a dot makes one round trip (there and back) per second for every 10 MiB/s. Update the numbers in CHARTS from a new
-benchmark run, then run this script from anywhere:
+Each configuration is a dot running back and forth along a track. The first row of each chart is the baseline: the raw
+TCP throughput iperf3 measured over the same link in the same direction. Every row shows its throughput as a percentage
+of the baseline, and its dot's speed is proportional to its throughput: the baseline's dot makes one round trip (there
+and back) per second. Update the numbers in CHARTS from a new benchmark and iperf3 run, then run this script from
+anywhere:
 
     python3 Scripts/generate-benchmark-charts.py [output-directory]
 """
@@ -15,15 +17,19 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().paren
 
 FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",Arial,sans-serif'
 
-# name, throughput label, delta label (None = baseline), seconds per run, series class
+# name, throughput in MiB/s, series class. The first row is the iperf3 baseline. iperf3 reports Mbit/s (10^6 bits).
 CHARTS = {
     "upload": ("Upload Throughput", [
-        ("CITADEL", "5.05 MiB/s", None, 19.820, "blue"),
-        ("SWIFTSFTP · 1 CONNECTION", "26.55 MiB/s", "+426%", 3.766, "orange"),
+        ("IPERF3 · RAW TCP", 209e6 / 8 / 1_048_576, "gray"),
+        ("SWIFTSFTP · 1 CONNECTION", 24.88, "orange"),
+        ("SWIFTSFTP · SWARM OF 3", 25.59, "violet"),
+        ("CITADEL", 4.94, "blue"),
     ]),
     "download": ("Download Throughput", [
-        ("CITADEL", "7.94 MiB/s", None, 12.589, "blue"),
-        ("SWIFTSFTP · 1 CONNECTION", "22.36 MiB/s", "+182%", 4.473, "orange"),
+        ("IPERF3 · RAW TCP", 191e6 / 8 / 1_048_576, "gray"),
+        ("SWIFTSFTP · 1 CONNECTION", 22.53, "orange"),
+        ("SWIFTSFTP · SWARM OF 3", 22.38, "violet"),
+        ("CITADEL", 7.90, "blue"),
     ]),
 }
 
@@ -37,8 +43,6 @@ ROW_TOP, ROW_PITCH = 116, 108
 # From the last row's name to the bottom of the SVG.
 ROW_TAIL = 104
 FILE_MIB = 100
-# A dot makes one round trip (there and back) per second at this throughput; faster transfers are proportionally faster.
-ROUND_TRIP_MIB_PER_SECOND = 10
 DOT_R = 7
 # The dot's centre runs from the track's left cap to its right cap.
 TRAVEL = TRACK_W - TRACK_H
@@ -60,10 +64,11 @@ def build(title, rows):
     .ink { fill: #0b0b0b; }
     .secondary { fill: #52514e; }
     .muted { fill: #898781; }
-    .good { fill: #006300; }
     .track { fill: #eeede7; }
     .series-orange { fill: #eb6834; }
     .series-blue { fill: #2a78d6; }
+    .series-violet { fill: #7b4fd1; }
+    .series-gray { fill: #898781; }
     .dot { animation-name: cross; animation-timing-function: linear; animation-iteration-count: infinite; animation-direction: alternate; }
     @keyframes cross { from { transform: translateX(0); } to { transform: translateX(%(travel)dpx); } }
     @media (prefers-reduced-motion: reduce) { .dot { animation: none; transform: translateX(%(travel)dpx); } }
@@ -73,35 +78,38 @@ def build(title, rows):
       .ink { fill: #ffffff; }
       .secondary { fill: #c3c2b7; }
       .muted { fill: #898781; }
-      .good { fill: #0ca30c; }
       .track { fill: #2c2c2a; }
       .series-orange { fill: #d95926; }
       .series-blue { fill: #3987e5; }
+      .series-violet { fill: #9a75e8; }
+      .series-gray { fill: #a3a29b; }
     }</style>""" % {"travel": TRAVEL})
     out.append(f'<rect x="{MARGIN}" y="{MARGIN}" width="{WIDTH - 2 * MARGIN}" height="{height - 2 * MARGIN}" rx="24" ry="24" class="surface card-stroke" stroke-width="1"/>')
     mid = WIDTH / 2
     out.append(text(mid, 42, "ink", 21, 700, title, "middle", "-0.02em"))
     out.append(text(mid, 61, "muted", 10.5, 600, "100 MiB FILE · BEST OF 3 RUNS", "middle", "0.09em"))
-    out.append(text(mid, 76, "muted", 10.5, 600, f"1 ROUND TRIP PER SECOND = {ROUND_TRIP_MIB_PER_SECOND} MiB/s", "middle", "0.09em"))
+    out.append(text(mid, 76, "muted", 10.5, 600, "BASELINE DOT = 1 ROUND TRIP PER SECOND", "middle", "0.09em"))
 
-    for i, (name, rate, delta, secs, series) in enumerate(rows):
+    baseline = rows[0][1]
+    for i, (name, rate, series) in enumerate(rows):
+        secs = FILE_MIB / rate
         y = ROW_TOP + i * ROW_PITCH
         out.append(text(LEFT, f"{y:.2f}", "secondary", 11, 700, name, spacing="0.07em"))
-        out.append(text(LEFT, f"{y + 24:.2f}", "ink", 17, 700, rate, spacing="-0.01em"))
-        if delta:
-            out.append(text(RIGHT, f"{y + 24:.2f}", "good", 12, 700, delta, "end"))
+        out.append(text(LEFT, f"{y + 24:.2f}", "ink", 17, 700, f"{rate:.2f} MiB/s", spacing="-0.01em"))
+        if i == 0:
+            out.append(text(RIGHT, f"{y + 24:.2f}", "muted", 11, 700, "BASELINE · 100%", "end", "0.06em"))
         else:
-            out.append(text(RIGHT, f"{y + 24:.2f}", "muted", 11, 700, "BASELINE", "end", "0.06em"))
+            out.append(text(RIGHT, f"{y + 24:.2f}", "secondary", 12, 700, f"{rate / baseline * 100:.1f}%", "end"))
         ty = y + 36
         out.append(f'<rect x="{TRACK_X}" y="{ty:.2f}" width="{TRACK_W}" height="{TRACK_H}" '
                    f'rx="{TRACK_H // 2}" ry="{TRACK_H // 2}" class="track"/>')
         # The animation alternates direction, so its duration is one crossing: half a round trip.
-        crossing = ROUND_TRIP_MIB_PER_SECOND / (FILE_MIB / secs) / 2
+        crossing = baseline / rate / 2
         cx = TRACK_X + TRACK_H // 2
         cy = ty + TRACK_H / 2
         out.append(f'<circle cx="{cx}" cy="{cy:.2f}" r="{DOT_R}" class="dot series-{series}" '
                    f'style="animation-duration:{crossing:.3f}s"/>')
-        out.append(text(LEFT, f"{ty + 40:.2f}", "muted", 11.5, 500, f"{secs:.3f} s per run"))
+        out.append(text(LEFT, f"{ty + 40:.2f}", "muted", 11.5, 500, f"{secs:.3f} s per {FILE_MIB} MiB"))
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
