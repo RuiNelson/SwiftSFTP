@@ -67,11 +67,11 @@ private func setTCPNoDelay(_ socket: SwiftSFTPSocket) {
     #if os(Windows)
         _ = withUnsafePointer(to: &enabled) {
             $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout<Int32>.size) {
-                setsockopt(socket, Int32(IPPROTO_TCP), TCP_NODELAY, $0, Int32(MemoryLayout<Int32>.size))
+                setsockopt(socket, Int32(IPPROTO_TCP.rawValue), TCP_NODELAY, $0, Int32(MemoryLayout<Int32>.size))
             }
         }
     #else
-        _ = setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        _ = setsockopt(socket, Int32(IPPROTO_TCP), TCP_NODELAY, &enabled, socklen_t(MemoryLayout<Int32>.size))
     #endif
 }
 
