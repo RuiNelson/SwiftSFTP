@@ -106,6 +106,32 @@ struct SFTPClientCipher {
         try await client.close()
     }
 
+    @Test("the recommended preference is ChaCha20 where OpenSSL has no assembly, and AES-256-GCM elsewhere")
+    func recommendedPreferenceSuitsThePlatform() {
+        #if os(Windows) || arch(arm) || arch(i386)
+            let expected: CipherAlgorithm = .chacha20Poly1305
+        #else
+            let expected: CipherAlgorithm = .aes256GCM
+        #endif
+        #expect(recommendedCipherPreference.clientToServer == [expected])
+        #expect(recommendedCipherPreference.serverToClient == [expected])
+    }
+
+    @Test("a client that is not given a preference negotiates the recommended cipher in both directions")
+    func defaultPreferenceNegotiatesTheRecommendedCipher() async throws {
+        let client = try await retryingTransientConnectionFailure {
+            try await SFTPClient(
+                TCPLocation(hostname: TS.hostname, port: TS.port),
+                authentication: UserAuthentication(name: TS.testUser, auth: .password(TS.password)),
+                loginTimeOut: 5,
+                operationsTimeOut: 5
+            )
+        }
+        #expect(client.cipher.clientToServer == recommendedCipherPreference.clientToServer.first)
+        #expect(client.cipher.serverToClient == recommendedCipherPreference.serverToClient.first)
+        try await client.close()
+    }
+
     @Test("a client that is closed reports no cipher")
     func closedClientReportsNoCipher() async throws {
         let client = try await retryingTransientConnectionFailure {

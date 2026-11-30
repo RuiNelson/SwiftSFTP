@@ -24,7 +24,7 @@ public extension SFTPClientProtocol {
         compressionPreference:
         (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = ([], []),
         cipherPreference:
-        (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]) = ([], []),
+        (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]) = recommendedCipherPreference,
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
@@ -84,7 +84,7 @@ public extension SFTPClientProtocol {
         compressionPreference:
         (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = ([], []),
         cipherPreference:
-        (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]) = ([], []),
+        (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]) = recommendedCipherPreference,
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler

@@ -293,7 +293,8 @@ Compression is disabled by default per session. Configure it with `compressionPr
 `SessionFlag(session: session, flag: .compress, value: true)` before the SSH handshake.
 
 libssh2 asks for ChaCha20-Poly1305 first, which it computes in portable C. Where OpenSSL builds its assembly (64-bit Arm and
-x86-64 on Apple platforms, Linux and Android), `cipherPreference` with `.aes128GCM` is faster and lighter on the CPU; see
+x86-64 on Apple platforms, Linux and Android), AES-GCM is faster and lighter on the CPU, so the default `cipherPreference`
+asks for `.aes256GCM` there, and for `.chacha20Poly1305` on Windows and on 32-bit Arm and x86; see
 [SSH cipher](Documentation/UserGuide.md#ssh-cipher).
 
 OpenSSL preparation and its generated sources are maintained in

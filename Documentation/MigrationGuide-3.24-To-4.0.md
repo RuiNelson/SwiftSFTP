@@ -766,11 +766,12 @@ let location = TCPLocation(hostname: "sftp.example.com", noDelay: false)
 ### `cipherPreference` and `cipher`
 
 `SFTPClient`, `SFTPSwarm`, and the URL initializers take `cipherPreference`, a pair of lists like
-`compressionPreference`: the ciphers to ask for first in each direction. The default, `([], [])`, keeps libssh2's order,
-so a call that does not pass it is unaffected. `client.cipher` reports the cipher negotiated in each direction, and
-`fork()` and a swarm keep the preference. Where OpenSSL builds its assembly (64-bit Arm and x86-64 on Apple platforms,
-Linux, and Android), asking for `.aes128GCM` is faster than libssh2's default ChaCha20-Poly1305; see
-[SSH cipher](UserGuide.md#ssh-cipher).
+`compressionPreference`: the ciphers to ask for first in each direction. The default, `recommendedCipherPreference`,
+depends on the platform: AES-256-GCM where OpenSSL builds its assembly (64-bit Arm and x86-64 on Apple platforms, Linux,
+and Android), which is faster than libssh2's ChaCha20-Poly1305, and ChaCha20-Poly1305 on Windows and on 32-bit Arm and
+x86. A server that does not offer the preferred cipher still connects with another one. Pass `([], [])` to keep
+libssh2's order. `client.cipher` reports the cipher negotiated in each direction, and `fork()` and a swarm keep the
+preference; see [SSH cipher](UserGuide.md#ssh-cipher).
 
 Custom `SFTPClientProtocol` conformers must accept the parameter and implement `cipher` (see
 [Custom `SFTPClientProtocol` conformers](#custom-sftpclientprotocol-conformers)).

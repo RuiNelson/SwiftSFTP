@@ -86,7 +86,7 @@ let client = try await SFTPClient(
 | `hostKeyAcceptance` | `HostKeyAcceptance` | `.acceptAny` | Which host keys to trust; see [Host Key Verification](#host-key-verification) |
 | `authentication` | `UserAuthentication` | — | User name and password or private keys; see [Authentication](#authentication) |
 | `compressionPreference` | `(clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm])` | `([], [])` | Compression to offer in each direction; see [SSH compression](#ssh-compression) |
-| `cipherPreference` | `(clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm])` | `([], [])` | Ciphers to ask for first in each direction; see [SSH cipher](#ssh-cipher) |
+| `cipherPreference` | `(clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm])` | `recommendedCipherPreference` | Ciphers to ask for first in each direction; see [SSH cipher](#ssh-cipher) |
 | `loginTimeOut` | `TimeInterval` | `10` | Limit for the whole login, in seconds; see [Timeouts](#timeouts) |
 | `operationsTimeOut` | `TimeInterval?` | `10` | Limit for each blocking call after login; `nil` or `.infinity` for none |
 | `deinitErrorHandler` | `DeinitErrorHandler` | `debugPrintDeinitErrorHandler` | Receives failures of objects that close themselves; see [Closing and Releasing](#closing-and-releasing) |
@@ -209,7 +209,16 @@ picks it. Whether that is the fastest choice depends on the platform the client 
 OpenSSL uses in the builds with assembly. ChaCha20-Poly1305 is computed by libssh2's own portable C code on every
 platform, while AES goes through OpenSSL, so AES is fast only where OpenSSL has assembly.
 
-On the platforms where AES-GCM is faster (the first six columns), ask for it:
+So the default `cipherPreference` is `recommendedCipherPreference`, which is chosen when SwiftSFTP is built: AES-256-GCM
+on the first six columns, and ChaCha20-Poly1305 on Windows, 32-bit Arm and 32-bit x86. Read `client.cipher` to see what
+was negotiated:
+
+```swift
+let client = try await SFTPClient("sftp.example.com", authentication: credentials)
+let negotiated = client.cipher    // (clientToServer: .aes256GCM, serverToClient: .aes256GCM) on 64-bit Apple platforms
+```
+
+Pass `cipherPreference` to ask for another cipher, for example AES-128-GCM, or `([], [])` for libssh2's own order:
 
 ```swift
 let client = try await SFTPClient(
@@ -217,18 +226,17 @@ let client = try await SFTPClient(
     authentication: credentials,
     cipherPreference: (clientToServer: [.aes128GCM, .aes256GCM], serverToClient: [.aes128GCM, .aes256GCM])
 )
-let negotiated = client.cipher    // (clientToServer: .aes128GCM, serverToClient: .aes128GCM) if the server agreed
 ```
 
 Each list runs from most to least preferred, and the two directions are negotiated independently: `clientToServer`
 covers the data you send, uploads among it, and `serverToClient` the data you receive. Duplicates are removed. The
 ciphers a list leaves out follow in libssh2's own order, so a server that offers none of the listed ones still connects
-with another cipher: read `client.cipher` when a particular one is required. An empty list, the default, keeps
-libssh2's order in that direction. The two directions differ only where the server has a separate cipher list for each;
+with another cipher: read `client.cipher` when a particular one is required. An empty list keeps libssh2's order in
+that direction. The two directions differ only where the server has a separate cipher list for each;
 OpenSSH has one `Ciphers` option and picks the same cipher for both. `fork()` and a swarm keep the preference.
 
-Do not prefer AES on Windows, 32-bit Arm and 32-bit x86, where it is a few times slower than ChaCha20-Poly1305. On a link
-that is not fast enough for the cipher to matter, for example Wi-Fi, the choice makes no difference to the transfer
+Do not ask for AES on Windows, 32-bit Arm and 32-bit x86, where it is a few times slower than ChaCha20-Poly1305. On a
+link that is not fast enough for the cipher to matter, for example Wi-Fi, the choice makes no difference to the transfer
 time; where the CPU has AES instructions, AES-GCM still leaves more of it free.
 
 ### Timeouts

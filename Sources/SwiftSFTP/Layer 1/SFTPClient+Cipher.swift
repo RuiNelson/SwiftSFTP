@@ -52,3 +52,21 @@ extension SFTPClient {
         }
     }
 }
+
+/// The cipher preference that suits the platform SwiftSFTP is built for, and the default of every initializer that
+/// takes a `cipherPreference`.
+///
+/// - Windows, 32-bit Arm, and 32-bit x86 build OpenSSL without assembly, so AES runs in portable C there, a few times
+/// slower than ChaCha20-Poly1305: the preference is ``CipherAlgorithm/chacha20Poly1305``.
+/// - Every other platform builds OpenSSL with assembly, which uses the CPU's AES instructions, faster than libssh2's
+/// portable C ChaCha20-Poly1305: the preference is ``CipherAlgorithm/aes256GCM``.
+///
+/// The ciphers the preference leaves out follow in libssh2's own order, so a server that does not offer the preferred
+/// cipher still connects with another one.
+public var recommendedCipherPreference: (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]) {
+    #if os(Windows) || arch(arm) || arch(i386)
+        (clientToServer: [.chacha20Poly1305], serverToClient: [.chacha20Poly1305])
+    #else
+        (clientToServer: [.aes256GCM], serverToClient: [.aes256GCM])
+    #endif
+}
