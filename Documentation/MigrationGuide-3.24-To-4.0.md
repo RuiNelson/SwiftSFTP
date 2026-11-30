@@ -33,6 +33,9 @@ lists every source-breaking change and every change in runtime behaviour, with w
 | `getServerHostKey(openSocketIn:timeOut:shortHandForm:)` | `getServerHostKey(_:timeOut:)`, always a `known_hosts` line; `getServerPublicKey(_:timeOut:)` for the key alone, as a `PublicKey` |
 | `HostKeyAcceptance.shortHandAcceptedKeys(_:)` | `.publicKeys(_:)`, with each stored key read by `PublicKey(_:)` |
 | `.loadFromFile(file:)`, `.loadFromFileString(file:)` | `.loadKnownHostsFile(_:)`, `.loadKnownHostsString(_:)` |
+| `TCPLocation(hostname:port:)`, no `TCP_NODELAY` | `TCPLocation(hostname:port:noDelay:)`, `noDelay` is `true` by default; a `TCPLocation` encoded by 3.24 does not decode |
+| `file.read()` read a fixed 32 KiB | `file.read()` reads the client's `readAhead`, 2 MiB by default |
+| Cipher chosen by libssh2 | `cipherPreference:` to ask for ciphers, `client.cipher` to read the negotiated ones |
 
 ## Updating the dependency
 
@@ -145,9 +148,11 @@ threw, besides `SFTPClientInvalidConfig`. When it fails, the client closes what 
 
 - `initAndLogin(...)` and `login(timeOut:)` are removed.
 - The first parameter loses its `openSocketIn:` label: write `SFTPClient(location, ...)`.
-- `loginTimeOut` (default `10.0`) is new, after `compressionPreference`, and `operationsTimeOut` moves after it. The
-  parameter order is now `_ openSocketIn`, `hostKeyAcceptance`, `authentication`, `compressionPreference`,
-  `loginTimeOut`, `operationsTimeOut`, `deinitErrorHandler`.
+- `loginTimeOut` (default `10.0`) is new, after `compressionPreference`, and `operationsTimeOut` moves after it.
+  `cipherPreference` is new too (see [Connection and read defaults](#connection-and-read-defaults)), between
+  `compressionPreference` and `loginTimeOut`. The parameter order is now `_ openSocketIn`, `hostKeyAcceptance`,
+  `authentication`, `compressionPreference`, `cipherPreference`, `loginTimeOut`, `operationsTimeOut`,
+  `deinitErrorHandler`.
 - `fork(loggedIn:)` becomes `fork()`, which always returns a logged-in client. A fork also keeps the teardown grace
   period, read-ahead, and write-ahead of the client it came from.
 - `MisuseError.clientUsedBeforeLogin` is removed, and so is the assertion on logging in twice: neither can happen.
@@ -690,8 +695,12 @@ it under a playing asset is a misuse.
 Mocks and other types conforming to `SFTPClientProtocol` must:
 
 - make their `init` `async throws`, with the parameters `_ openSocketIn`, `hostKeyAcceptance`, `authentication`,
-  `compressionPreference`, `loginTimeOut`, `operationsTimeOut`, and `deinitErrorHandler: @escaping
-  DeinitErrorHandler`, in that order, and return logged in;
+  `compressionPreference`, `cipherPreference`, `loginTimeOut`, `operationsTimeOut`, and `deinitErrorHandler: @escaping
+  DeinitErrorHandler`, in that order, and return logged in; `cipherPreference` is
+  `(clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm])`, like `compressionPreference`;
+- add `var cipher: (clientToServer: CipherAlgorithm?, serverToClient: CipherAlgorithm?) { get }`, the ciphers
+  negotiated in each direction (`nil` before the handshake, after closing, or for a legacy cipher that
+  `CipherAlgorithm` has no case for);
 - add `static func preflightConfigurationCheck(_:hostKeyAcceptance:authentication:)
   throws(SFTPClientInvalidConfig)`;
 - remove `login(timeOut:)`, and replace `fork(loggedIn:)` with `fork()`;
@@ -711,7 +720,67 @@ Mocks and other types conforming to `SFTPClientProtocol` must:
 
 `SFTPFileProtocol` and `SSHShellAgentProtocol` keep their requirements; only their documented errors changed, and the
 sizes in `set(size:owner:date:permissions:)`, `createZeros(file:length:)`, and `createRandomData(file:length:)` are
-`FileSize` (see [File sizes and offsets are `UInt64`](#file-sizes-and-offsets-are-uint64)).
+`FileSize` (see [File sizes and offsets are `UInt64`](#file-sizes-and-offsets-are-uint64)). `SFTPFileProtocol` also
+gains `read()` as a requirement, with a default implementation that reads 2 MiB, so conformers keep compiling. A
+conformer that has a client to ask can implement it to read the client's `readAhead`, as `SFTPFile` does.
+
+`pread(upTo:at:)` and `pwrite(_:at:)` are new extension methods on `SFTPFileProtocol`: they set `offset`, call `read` or
+`write`, and set `offset` back, so a conformer needs nothing for them.
+
+## Connection and read defaults
+
+Three new defaults change what a program that does not touch them observes.
+
+### `TCP_NODELAY` is set
+
+SFTP sends many small requests and waits for each reply, so Nagle's algorithm and delayed acknowledgments can hold a
+request back. A connection now sets `TCP_NODELAY`, as OpenSSH does. Setting the option is best effort: a failure does not
+fail the connection. To keep the old behaviour on a link where fewer, fuller packets matter more than latency, pass
+`noDelay: false`:
+
+```swift
+let location = TCPLocation(hostname: "sftp.example.com", noDelay: false)
+```
+
+`noDelay` is a new stored property of `TCPLocation`, with these consequences:
+
+- **A `TCPLocation` encoded by 3.24 does not decode**, because `Codable` needs the new key. Read the two old fields
+  yourself and build the location again:
+
+  ```swift
+  struct StoredLocation: Codable {
+      var hostname: String
+      var port: Int
+  }
+
+  let stored = try JSONDecoder().decode(StoredLocation.self, from: data)
+  let location = TCPLocation(hostname: stored.hostname, port: stored.port)
+  ```
+
+  Values you encode with 4.0 carry `noDelay` and round-trip.
+- The text notation (`host`, `host:port`, `[ipv6]:port`) has no place for `noDelay`: parsing a string, or writing a
+  string literal, gives `true`, and `description` leaves it out. Store a location whose `noDelay` is `false` in its
+  `Codable` form, or build it again by parts, to keep the setting.
+- `SessionHandshakeTCP` in Layer 0 takes the same `noDelay` parameter.
+
+### `cipherPreference` and `cipher`
+
+`SFTPClient`, `SFTPSwarm`, and the URL initializers take `cipherPreference`, a pair of lists like
+`compressionPreference`: the ciphers to ask for first in each direction. The default, `([], [])`, keeps libssh2's order,
+so a call that does not pass it is unaffected. `client.cipher` reports the cipher negotiated in each direction, and
+`fork()` and a swarm keep the preference. Where OpenSSL builds its assembly (64-bit Arm and x86-64 on Apple platforms,
+Linux, and Android), asking for `.aes128GCM` is faster than libssh2's default ChaCha20-Poly1305; see
+[SSH cipher](UserGuide.md#ssh-cipher).
+
+Custom `SFTPClientProtocol` conformers must accept the parameter and implement `cipher` (see
+[Custom `SFTPClientProtocol` conformers](#custom-sftpclientprotocol-conformers)).
+
+### `read()` fills the read-ahead
+
+`file.read()` without an argument read a fixed 32 KiB. It now reads as much as the client keeps in flight: `readAhead`,
+2 MiB by default, so one call fills the pipeline. Code that relied on `read()` returning chunks of at most 32 KiB, for
+example to size a buffer or to report progress at that granularity, should call `read(upTo:)` with the size it wants.
+`readAll()` is unaffected.
 
 ## Smaller behaviour changes
 
@@ -760,6 +829,8 @@ sizes in `set(size:owner:date:permissions:)`, `createZeros(file:length:)`, and `
     `stripeSize:` to `bufferSize:`; make AVFoundation assets from a swarm instead of a collection of clients.
 17. Handle `FileTransferErrors.transferAlreadyInProgress` in exhaustive `switch` statements, and implement
     `upload(from:to:resume:bufferSize:permissions:continuation:)`,
-    `download(from:to:resume:bufferSize:continuation:)`, and `getServerPublicKey(_:timeOut:)` in custom
-    `SFTPClientProtocol` conformers.
-18. Run your tests in a debug build: any remaining misuse stops at an assertion failure where it happens.
+    `download(from:to:resume:bufferSize:continuation:)`, `getServerPublicKey(_:timeOut:)`, `cipher`, and the
+    `cipherPreference` initializer parameter in custom `SFTPClientProtocol` conformers.
+18. Decode `TCPLocation` values saved by 3.24 from their `hostname` and `port`; pass `noDelay: false` where you need
+    the old socket behaviour; use `read(upTo:)` where you relied on `read()` returning at most 32 KiB.
+19. Run your tests in a debug build: any remaining misuse stops at an assertion failure where it happens.
