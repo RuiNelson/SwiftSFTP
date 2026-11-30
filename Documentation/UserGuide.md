@@ -74,6 +74,7 @@ let client = try await SFTPClient(
         ])
     ),
     compressionPreference: (clientToServer: [.zlib], serverToClient: [.zlib]),
+    cipherPreference: (clientToServer: [.aes256GCM], serverToClient: [.aes256GCM]),
     loginTimeOut: 15,
     operationsTimeOut: 30,
     deinitErrorHandler: { error in logger.error("SwiftSFTP: \(error.localizedDescription)") }

@@ -44,6 +44,7 @@ let myClient = try await SFTPClient("sftp://bulbasaur:pass123@localhost:6922")
     //          host key validation,
     //          private key auth (one or more),
     //          client-to-server and server-to-client compression
+    //          client-to-server and server-to-client cipher
     //          timeouts, etc.
     // check reference documentation!
 
