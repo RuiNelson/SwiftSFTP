@@ -1,12 +1,50 @@
 import Foundation
 
+/// Where an SFTP server listens: a host name or IP address, a TCP port, and how to set up the socket.
+///
+/// Pass one to ``SFTPClient`` to say which server to connect to. It can be built from its parts, parsed from text with
+/// ``init(_:)``, or written as a string literal such as `"sftp.example.com:2222"`.
+///
+/// ```swift
+/// let byParts = TCPLocation(hostname: "sftp.example.com", port: 2222)
+/// let byLiteral: TCPLocation = "sftp.example.com:2222"
+/// let fromUserInput = TCPLocation(serverField)   // nil when the text is not a valid host and port
+/// ```
+///
+/// The text notation (`host`, `host:port`, `[ipv6]:port`) carries only the host and the port. ``noDelay`` is not part
+/// of it: parsing always gives the default, and ``description`` leaves it out. A location whose `noDelay` is `false`
+/// therefore has to be stored with its `Codable` form, or built again by parts, to keep that setting.
+///
+/// The initializers do not validate. ``SFTPClient`` checks the host name and the port when it connects, and throws
+/// ``SFTPClientInvalidConfig`` for a bad one.
 public struct TCPLocation: Codable, Sendable, Equatable {
+    /// Host name, IPv4 address or IPv6 address of the server. Surrounding whitespace is ignored when connecting.
+    ///
+    /// An IPv6 address is stored bare, without the brackets of the text notation, and may carry a zone ID such as
+    /// `fe80::1%en0`.
     public let hostname: String
+
+    /// TCP port of the SSH server, `22` unless the server listens elsewhere. Valid ports are `1...65535`.
     public let port: Int
-    
-    public init(hostname: String, port: Int = 22) {
+
+    /// Whether the connection sets `TCP_NODELAY`, so a small request leaves at once instead of waiting for Nagle's
+    /// algorithm to collect more data or for the previous packet to be acknowledged.
+    ///
+    /// SFTP sends many small requests and waits for their replies, so with Nagle's algorithm on, one can be held back
+    /// for a delayed acknowledgment, which adds latency. OpenSSH sets `TCP_NODELAY` for the same reason. The default is
+    /// `true`. Set it to `false` only to trade latency for fewer, fuller packets on a link where that matters.
+    public let noDelay: Bool
+
+    /// Creates a location from its parts.
+    ///
+    /// - Parameters:
+    ///   - hostname: Host name, IPv4 address or IPv6 address, without brackets.
+    ///   - port: TCP port. Defaults to `22`.
+    ///   - noDelay: Whether to set `TCP_NODELAY` on the connection. Defaults to `true`; see ``noDelay``.
+    public init(hostname: String, port: Int = 22, noDelay: Bool = true) {
         self.hostname = hostname
         self.port = port
+        self.noDelay = noDelay
     }
 }
 
@@ -14,7 +52,8 @@ extension TCPLocation: LosslessStringConvertible {
     /// Parses `host`, `host:port`, `[host]` or `[host]:port`; the port defaults to 22.
     ///
     /// IPv6 addresses may be bare (`::1`, default port only) or bracketed (`[::1]:2222`). Returns `nil` when the
-    /// hostname is not a valid hostname or IP address, or when the port is not in `1...65535`.
+    /// hostname is not a valid hostname or IP address, or when the port is not in `1...65535`. The text has no place
+    /// for ``noDelay``, so the location gets its default of `true`.
     public init?(_ description: String) {
         let host: String
         let portString: Substring?
@@ -79,7 +118,8 @@ extension TCPLocation: LosslessStringConvertible {
 
     /// `host` or `[ipv6]` for the default port 22 (bare IPv6), otherwise `host:port` or `[ipv6]:port`.
     ///
-    /// Round-trips through `init?(_:)` for locations whose hostname and port are valid.
+    /// Round-trips through `init?(_:)` for locations whose hostname and port are valid, except for ``noDelay``, which
+    /// the text leaves out.
     public var description: String {
         let isIPv6 = hostnameCheckup == .validIPv6
 

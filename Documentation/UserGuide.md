@@ -82,7 +82,7 @@ let client = try await SFTPClient(
 
 | Parameter | Type | Default | Meaning |
 |-----------|------|---------|---------|
-| *(first, unlabeled)* | `TCPLocation` | — | Host name or IP address, and port |
+| *(first, unlabeled)* | `TCPLocation` | — | Host name or IP address, and port; see [Locations and credentials as text](#locations-and-credentials-as-text) |
 | `hostKeyAcceptance` | `HostKeyAcceptance` | `.acceptAny` | Which host keys to trust; see [Host Key Verification](#host-key-verification) |
 | `authentication` | `UserAuthentication` | — | User name and password or private keys; see [Authentication](#authentication) |
 | `compressionPreference` | `(clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm])` | `([], [])` | Compression to offer in each direction; see [SSH compression](#ssh-compression) |
@@ -117,6 +117,20 @@ The failable initializer takes a `String` value. Given a literal, `TCPLocation("
 form, which never returns `nil`.
 
 A location's `description` gives the same notation back (`"sftp.example.com:2222"`), so it can be stored as text.
+
+#### TCP_NODELAY
+
+A `TCPLocation` also has `noDelay`, `true` by default. It sets `TCP_NODELAY` on the connection, so a small request is
+sent at once instead of waiting for Nagle's algorithm. SFTP sends many small requests and waits for their replies, and
+a request held back for a delayed acknowledgment adds latency; OpenSSH sets the option for the same reason. Turn it
+off only to prefer fewer, fuller packets over latency:
+
+```swift
+let location = TCPLocation(hostname: "sftp.example.com", port: 2222, noDelay: false)
+```
+
+The text notation has no place for `noDelay`: parsing a string always gives `true`, and `description` leaves it out. To
+keep `noDelay: false` across launches, store the location as `Codable` (JSON, a property list) instead of as text.
 
 ### Connecting with a URL
 

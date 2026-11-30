@@ -50,7 +50,8 @@ extension SFTPClient {
         let socket = try SessionHandshakeTCP(
             session: session,
             host: location.trimmedHostname,
-            port: location.port
+            port: location.port,
+            noDelay: location.noDelay
         )
 
         // Defers run in reverse order: disconnect must happen while the socket is still open.
@@ -232,7 +233,8 @@ extension SFTPClient {
         let socket = try SessionHandshakeTCP(
             session: session,
             host: tcpLocation.trimmedHostname,
-            port: tcpLocation.port
+            port: tcpLocation.port,
+            noDelay: tcpLocation.noDelay
         )
         internalStateQueue.sync {
             self._socket = socket
