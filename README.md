@@ -292,6 +292,10 @@ Compression is disabled by default per session. Configure it with `compressionPr
 `SFTPClient`; see [SSH compression](Documentation/UserGuide.md#ssh-compression). Layer 0 callers can enable it with
 `SessionFlag(session: session, flag: .compress, value: true)` before the SSH handshake.
 
+libssh2 asks for ChaCha20-Poly1305 first, which it computes in portable C. Where OpenSSL builds its assembly (64-bit Arm and
+x86-64 on Apple platforms, Linux and Android), `cipherPreference: [.aes128GCM]` is faster and lighter on the CPU; see
+[SSH cipher](Documentation/UserGuide.md#ssh-cipher).
+
 OpenSSL preparation and its generated sources are maintained in
 [SwiftSFTP-OpenSSL](https://github.com/RuiNelson/SwiftSFTP-OpenSSL), included here as
 `Vendor/SwiftSFTP-OpenSSL`. SwiftPM fetches the nested submodules automatically;

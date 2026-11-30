@@ -38,6 +38,9 @@ public protocol SFTPClientProtocol: Identifiable, Sendable, AnyObject {
     ///   - authentication: Username and authentication material.
     ///   - compressionPreference: Ordered compression preferences for each direction. `clientToServer` applies to data
     /// sent to the server; `serverToClient` applies to data received from it.
+    ///   - cipherPreference: Ciphers to ask for first, in order of preference, for both directions. Empty keeps
+    /// libssh2's default order. The ciphers libssh2 supports that the list leaves out follow it, so a server that
+    /// offers none of the listed ones still connects. Check ``cipher`` when a particular cipher is required.
     ///   - loginTimeOut: Positive timeout for the connection, handshake, authentication, and SFTP initialization, or
     /// `.infinity` for none. Any other value stops the process.
     ///   - operationsTimeOut: Positive timeout for ordinary blocking libssh2 operations. Pass `nil` or `.infinity` for
@@ -53,6 +56,7 @@ public protocol SFTPClientProtocol: Identifiable, Sendable, AnyObject {
         hostKeyAcceptance: HostKeyAcceptance,
         authentication: UserAuthentication,
         compressionPreference: (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]),
+        cipherPreference: [CipherAlgorithm],
         loginTimeOut: TimeInterval,
         operationsTimeOut: TimeInterval?,
         deinitErrorHandler: @escaping DeinitErrorHandler
@@ -229,6 +233,13 @@ public protocol SFTPClientProtocol: Identifiable, Sendable, AnyObject {
     /// `zlib` and `zlib@openssh.com` are reported as `.zlib`. Each direction is negotiated independently and can be
     /// `.none` even when compression was requested, if the server chose the uncompressed fallback.
     var compression: (clientToServer: CompressionAlgorithm, serverToClient: CompressionAlgorithm) { get }
+
+    /// Negotiated cipher in each direction, or `nil` before the handshake, after closing the client, or for a legacy
+    /// cipher that ``CipherAlgorithm`` has no case for.
+    ///
+    /// `clientToServer` describes data sent to the server; `serverToClient` describes data received from it. Set
+    /// `cipherPreference` when connecting to ask for another cipher than libssh2's first choice.
+    var cipher: (clientToServer: CipherAlgorithm?, serverToClient: CipherAlgorithm?) { get }
 
     /// Enables, reconfigures, or disables periodic SSH keepalive messages.
     ///

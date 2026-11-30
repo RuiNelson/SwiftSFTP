@@ -86,6 +86,7 @@ let client = try await SFTPClient(
 | `hostKeyAcceptance` | `HostKeyAcceptance` | `.acceptAny` | Which host keys to trust; see [Host Key Verification](#host-key-verification) |
 | `authentication` | `UserAuthentication` | — | User name and password or private keys; see [Authentication](#authentication) |
 | `compressionPreference` | `(clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm])` | `([], [])` | Compression to offer in each direction; see [SSH compression](#ssh-compression) |
+| `cipherPreference` | `[CipherAlgorithm]` | `[]` | Ciphers to ask for first; see [SSH cipher](#ssh-cipher) |
 | `loginTimeOut` | `TimeInterval` | `10` | Limit for the whole login, in seconds; see [Timeouts](#timeouts) |
 | `operationsTimeOut` | `TimeInterval?` | `10` | Limit for each blocking call after login; `nil` or `.infinity` for none |
 | `deinitErrorHandler` | `DeinitErrorHandler` | `debugPrintDeinitErrorHandler` | Receives failures of objects that close themselves; see [Closing and Releasing](#closing-and-releasing) |
@@ -193,6 +194,33 @@ or a preference that cannot be configured, leaves the connection uncompressed ra
 Compression helps with data that compresses well, such as text and logs, on slow links. It costs CPU time and does not
 help with photos, videos, or archives, which are compressed already. zlib is the only algorithm SSH and libssh2 offer
 today.
+
+### SSH cipher
+
+libssh2 asks for ChaCha20-Poly1305 first, then the AES ciphers, and a server that supports it, OpenSSH among them,
+picks it. libssh2 computes ChaCha20-Poly1305 with its own portable C code, at a few hundred MB/s. The AES ciphers go
+through OpenSSL, which uses the CPU's AES instructions in the builds with assembly (64-bit Arm and x86-64 on Apple
+platforms, Linux and Android), where it is several times faster than portable C: a 256 MiB transfer to a local server ran at about 600 MiB/s
+with AES-GCM against about 520 MiB/s with ChaCha20-Poly1305, and a build with portable C managed 150 to 200 MiB/s with
+AES. Ask for AES-GCM on those destinations:
+
+```swift
+let client = try await SFTPClient(
+    "sftp.example.com",
+    authentication: credentials,
+    cipherPreference: [.aes128GCM, .aes256GCM]
+)
+let negotiated = client.cipher    // (clientToServer: .aes128GCM, serverToClient: .aes128GCM) if the server agreed
+```
+
+The list runs from most to least preferred and is used for both directions. Duplicates are removed. The ciphers it
+leaves out follow in libssh2's own order, so a server that offers none of the listed ones still connects with another
+cipher: read `client.cipher` when a particular one is required. An empty list, the default, keeps libssh2's order.
+`fork()` and a swarm keep the preference.
+
+Do not prefer AES where OpenSSL builds without assembly (Windows, watchOS arm64_32, 32-bit Arm and x86): there portable AES is a
+few times slower than ChaCha20-Poly1305. On a link that is not fast enough for the cipher to matter, for example Wi-Fi,
+the choice makes no difference to the transfer time; AES-GCM still leaves more of the CPU free.
 
 ### Timeouts
 

@@ -4,13 +4,14 @@ public extension SFTPClientProtocol {
     /// Connects and logs in with password credentials written as a URL, such as `sftp://alice:secret@example.com:2222`.
     ///
     /// The port defaults to 22. The user name and the password are percent-decoded, so a reserved character in them is
-    /// written as `%XX`. A URL has no place for a private key: use ``init(_:hostKeyAcceptance:authentication:compressionPreference:loginTimeOut:operationsTimeOut:deinitErrorHandler:)``
+    /// written as `%XX`. A URL has no place for a private key: use ``init(_:hostKeyAcceptance:authentication:compressionPreference:cipherPreference:loginTimeOut:operationsTimeOut:deinitErrorHandler:)``
     /// for key authentication.
     ///
     /// - Parameters:
     ///   - url: An `sftp://user:password@host[:port]` URL without a path.
     ///   - hostKeyAcceptance: Host-key policy.
     ///   - compressionPreference: Compression algorithms to offer, in order of preference, for each direction.
+    ///   - cipherPreference: Ciphers to ask for first, in order of preference. See ``SFTPClient/init(_:hostKeyAcceptance:authentication:compressionPreference:cipherPreference:loginTimeOut:operationsTimeOut:deinitErrorHandler:)``.
     ///   - loginTimeOut: Positive timeout for the connection, handshake, authentication, and SFTP initialization.
     ///   - operationsTimeOut: Positive timeout for ordinary blocking operations, or `nil` for none.
     ///   - deinitErrorHandler: Receives the failures of closing what the client owns when it is released without
@@ -22,6 +23,7 @@ public extension SFTPClientProtocol {
         hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
         compressionPreference:
         (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = ([], []),
+        cipherPreference: [CipherAlgorithm] = [],
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
@@ -60,6 +62,7 @@ public extension SFTPClientProtocol {
             hostKeyAcceptance: hostKeyAcceptance,
             authentication: UserAuthentication(name: user, auth: .password(password)),
             compressionPreference: compressionPreference,
+            cipherPreference: cipherPreference,
             loginTimeOut: loginTimeOut,
             operationsTimeOut: operationsTimeOut,
             deinitErrorHandler: deinitErrorHandler
@@ -69,8 +72,8 @@ public extension SFTPClientProtocol {
     /// Connects and logs in with password credentials written as a URL string, such as
     /// `"sftp://alice:secret@example.com:2222"`.
     ///
-    /// See ``init(_:hostKeyAcceptance:compressionPreference:loginTimeOut:operationsTimeOut:deinitErrorHandler:)`` for
-    /// the URL form and the parameters.
+    /// See ``init(_:hostKeyAcceptance:compressionPreference:cipherPreference:loginTimeOut:operationsTimeOut:deinitErrorHandler:)``
+    /// for the URL form and the parameters.
     ///
     /// - Throws: ``SFTPURLError/couldNotBeParsed`` when `url` is not a valid URL, and the errors of the initializer
     /// that takes a `URL`.
@@ -79,6 +82,7 @@ public extension SFTPClientProtocol {
         hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
         compressionPreference:
         (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = ([], []),
+        cipherPreference: [CipherAlgorithm] = [],
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
@@ -91,6 +95,7 @@ public extension SFTPClientProtocol {
             url,
             hostKeyAcceptance: hostKeyAcceptance,
             compressionPreference: compressionPreference,
+            cipherPreference: cipherPreference,
             loginTimeOut: loginTimeOut,
             operationsTimeOut: operationsTimeOut,
             deinitErrorHandler: deinitErrorHandler

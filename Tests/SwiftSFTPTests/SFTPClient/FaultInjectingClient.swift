@@ -42,6 +42,7 @@ final class FaultInjectingClient: SFTPClientProtocol {
         hostKeyAcceptance: HostKeyAcceptance,
         authentication: UserAuthentication,
         compressionPreference: (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]),
+        cipherPreference: [CipherAlgorithm],
         loginTimeOut: TimeInterval,
         operationsTimeOut: TimeInterval?,
         deinitErrorHandler: @escaping DeinitErrorHandler
@@ -51,6 +52,7 @@ final class FaultInjectingClient: SFTPClientProtocol {
             hostKeyAcceptance: hostKeyAcceptance,
             authentication: authentication,
             compressionPreference: compressionPreference,
+            cipherPreference: cipherPreference,
             loginTimeOut: loginTimeOut,
             operationsTimeOut: operationsTimeOut,
             deinitErrorHandler: deinitErrorHandler
@@ -168,6 +170,10 @@ final class FaultInjectingClient: SFTPClientProtocol {
 
     var compression: (clientToServer: CompressionAlgorithm, serverToClient: CompressionAlgorithm) {
         base.compression
+    }
+
+    var cipher: (clientToServer: CipherAlgorithm?, serverToClient: CipherAlgorithm?) {
+        base.cipher
     }
 
     func setKeepAlive(

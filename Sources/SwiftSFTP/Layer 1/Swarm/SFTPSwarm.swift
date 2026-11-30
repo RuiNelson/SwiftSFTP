@@ -81,6 +81,7 @@ public final class SFTPSwarm: SFTPSwarmProtocol, SFTPClientWithCache {
             clientToServer: [CompressionAlgorithm],
             serverToClient: [CompressionAlgorithm]
         ) = ([], []),
+        cipherPreference: [CipherAlgorithm] = [],
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
@@ -90,6 +91,7 @@ public final class SFTPSwarm: SFTPSwarmProtocol, SFTPClientWithCache {
             hostKeyAcceptance: hostKeyAcceptance,
             authentication: authentication,
             compressionPreference: compressionPreference,
+            cipherPreference: cipherPreference,
             loginTimeOut: loginTimeOut,
             operationsTimeOut: operationsTimeOut,
             deinitErrorHandler: deinitErrorHandler
@@ -366,6 +368,16 @@ public final class SFTPSwarm: SFTPSwarmProtocol, SFTPClientWithCache {
                 SFTPClient.writeAheadRange.upperBound
             )
             change { $0.writeAhead = clamped }
+        }
+    }
+
+    public var cipher: (clientToServer: CipherAlgorithm?, serverToClient: CipherAlgorithm?) {
+        guard !closed else {
+            return (nil, nil)
+        }
+        let representative = settings.representative
+        return MisuseScope.$assertsOnMisuse.withValue(false) {
+            representative.cipher
         }
     }
 

@@ -109,6 +109,7 @@ public extension SFTPClient {
             hostKeyAcceptance: hostKeyAcceptance,
             authentication: authentication,
             compressionPreference: compressionPreference,
+            cipherPreference: cipherPreference,
             loginTimeOut: loginTimeOut,
             operationsTimeOut: operationsTimeOut,
             deinitErrorHandler: deinitErrorHandler
