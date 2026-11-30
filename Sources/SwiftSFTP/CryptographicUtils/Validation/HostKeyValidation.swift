@@ -3,17 +3,8 @@ import Foundation
 /// OpenSSH `known_hosts` host key validation for `String` values.
 ///
 /// A host key is valid when its blob names the line's algorithm, carries exactly that algorithm's components, holds a
-/// valid key (for example an EC point on its curve), and meets OpenSSH's rules (see ``OpenSSHKeyPolicy``).
+/// valid key (for example an EC point on its curve), and meets OpenSSH's rules (see ``PublicKey/validForSSHAuth``).
 public extension String {
-    /// Returns whether the string is a valid shorthand host key (`algorithm base64-key`) for RSA, ECDSA, Ed25519, or
-    /// DSA.
-    var isValid_ShortHandHostKey: Bool {
-        let fields = knownHostsFields
-        guard fields.count == 2,
-              let algorithm = SSHHostKeyAlgorithm(rawValue: fields[0]) else { return false }
-        return algorithm.validates(base64: fields[1])
-    }
-
     /// Returns whether the string is a valid full OpenSSH `known_hosts` line (`host algorithm base64-key [comment]`)
     /// for RSA, ECDSA, Ed25519, or DSA. Marker lines (`@cert-authority`, `@revoked`) are not accepted.
     var isValid_HostKey: Bool {
@@ -49,13 +40,13 @@ enum SSHHostKeyAlgorithm: String, Sendable {
         }
         guard let openSSLKey = try? OpenSSHKeyCodec.decodePublicKey(blob: blob, named: rawValue),
               let publicKey = try? PublicKey(importing: openSSLKey) else { return false }
-        return OpenSSHKeyPolicy.accepts(publicKey)
+        return publicKey.validForSSHAuth
     }
 
     /// Returns whether `blob` is a valid `ssh-dss` key.
     ///
-    /// DSA is not an ``AsymmetricKeyType``, since current OpenSSH no longer supports it, so its blob is read here: the
-    /// domain parameters p, q, g and the public value, which must lie in the order-q subgroup.
+    /// DSA is not an ``AsymmetricAlgorithm``, since current OpenSSH no longer supports it, so its blob is read here:
+    /// the domain parameters p, q, g and the public value, which must lie in the order-q subgroup.
     private static func validatesDSA(blob: Data) -> Bool {
         var reader = SSHWireReader(blob)
         guard reader.readString() == dsa.rawValue,

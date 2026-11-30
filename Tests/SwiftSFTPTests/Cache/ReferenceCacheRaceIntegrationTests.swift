@@ -24,9 +24,9 @@ func withCachedClients(
     _ body: (CachedClients) async throws -> Void
 ) async throws {
     try await withClient { client in
-        let truth = try await client.fork(loggedIn: true)
+        let truth = try await client.fork()
         let storage = InMemoryCacheStorage(byteBudget: byteBudget)
-        let control = configuration.needsControlConnection ? try await client.fork(loggedIn: true) : nil
+        let control = configuration.needsControlConnection ? try await client.fork() : nil
         let cache = if let control {
             try await ReferenceCache(storage: storage, controlConnection: control, configuration: configuration)
         }
@@ -38,7 +38,7 @@ func withCachedClients(
 
         let result: Result<Void, any Error>
         do {
-            let fork = try await client.fork(loggedIn: true)
+            let fork = try await client.fork()
             do {
                 try await body(CachedClients(client: client, fork: fork, truth: truth, cache: cache, gated: gated))
                 result = .success(())
@@ -56,7 +56,6 @@ func withCachedClients(
         gated.openAll()
         client.detachCache()
         try? await truth.close()
-        await cache.close()
         try? await control?.close()
         try result.get()
     }
@@ -203,14 +202,14 @@ struct ReferenceCacheRaceIntegrationTests {
 
             let gate = clients.gated.hold(.storeDirectoryListing, path: directory)
             let client = clients.client
-            let listing = Task { try await client.contentsOfDirectory(path: directory, recursive: false) }
+            let listing = Task { try await client.listDirectory(path: directory, recursive: false) }
             try await gate.waitUntilReached()
 
             try await clients.fork.deleteFile(path: deleted)
             gate.open()
             _ = try await listing.value
 
-            let after = try await clients.client.contentsOfDirectory(path: directory, recursive: false)
+            let after = try await clients.client.listDirectory(path: directory, recursive: false)
             let stat = try await clients.client.stat(path: deleted, followLink: true)
             try await clients.truth.delete(path: directory)
 

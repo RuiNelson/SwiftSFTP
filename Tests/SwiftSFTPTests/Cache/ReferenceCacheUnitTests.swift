@@ -6,7 +6,7 @@ import Testing
 
 /// Metadata of a regular file at `path` with `size` bytes, last modified at `modificationTime`.
 private func regularFile(_ path: String, size: UInt64, modificationTime: UInt = 1000) -> FileMetadata {
-    FileMetadata(
+    .init(
         sanitizedPath: path,
         attributes: FileAttributes(
             flags: [.size, .permissions, .accessModificationTime],
@@ -19,7 +19,7 @@ private func regularFile(_ path: String, size: UInt64, modificationTime: UInt = 
 
 /// Metadata of a symbolic link at `path`.
 private func symbolicLink(_ path: String) -> FileMetadata {
-    FileMetadata(
+    .init(
         sanitizedPath: path,
         attributes: FileAttributes(
             flags: [.size, .permissions, .accessModificationTime],
@@ -42,7 +42,7 @@ private func makeCache(
     minimumHitLength: Int = 0,
     metadata: ReferenceCache.MetadataPolicy = .neverAnswer
 ) -> ReferenceCache {
-    ReferenceCache(
+    .init(
         storage: InMemoryCacheStorage(byteBudget: byteBudget, maximumFileSize: maximumFileSize),
         configuration: .init(
             minimumHitLength: minimumHitLength,
@@ -331,8 +331,8 @@ struct ReferenceCacheBlockStorageTests {
         #expect(await first.cachedRanges(path: "/f") == [0 ..< 40])
         #expect(await second.cachedRanges(path: "/f") == [])
 
-        // Closing drops only the closed cache's bytes.
-        await first.close()
+        // Removing everything drops only that cache's bytes.
+        await first.removeAll()
         #expect(await second.cachedRanges(path: "/g") == [0 ..< 40])
         #expect(await second.invariantViolations() == [])
         #expect(storage.byteCount == 40)
@@ -1080,5 +1080,36 @@ struct OpenFileRegistryTests {
 
         attributes.modificationTime = 1_700_000_001
         #expect(!a.isSame(as: ReferenceCache.FileVersion(attributes)))
+    }
+}
+
+@Suite("ReferenceCache: path arithmetic", .timeLimit(.minutes(1)))
+struct CachePathTests {
+    @Test("the ancestors of a path end at the root or the current directory, from above it too")
+    func ancestorsEnd() {
+        #expect(CachePath.ancestors(of: "/a/f") == ["/a", "/"])
+        #expect(CachePath.ancestors(of: "a/f") == ["a", "."])
+        #expect(CachePath.ancestors(of: "..") == ["."])
+        #expect(CachePath.ancestors(of: "../..") == ["."])
+        #expect(CachePath.ancestors(of: "../f") == ["..", "."])
+        #expect(CachePath.ancestors(of: "../../f") == ["../..", "."])
+    }
+
+    @Test("a directory above the current one has the current directory as its parent")
+    func parentAboveTheCurrentDirectory() {
+        #expect(CachePath.parent(of: "..") == ".")
+        #expect(CachePath.parent(of: "../..") == ".")
+        #expect(CachePath.parent(of: "../f") == "..")
+        #expect(CachePath.parent(of: ".") == ".")
+        #expect(CachePath.parent(of: "/") == "/")
+    }
+
+    @Test("changes and reads above the current directory finish")
+    func pathsAboveTheCurrentDirectory() async {
+        let cache = makeCache()
+        await cache.storeBlock(bytes(10), path: "../f", offset: 0, source: .upload, request: nil)
+        await cache.didRename(from: "../f", to: "../g")
+        await cache.invalidate(path: "..")
+        #expect(await cache.invariantViolations() == [])
     }
 }

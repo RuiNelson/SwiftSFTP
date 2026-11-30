@@ -71,3 +71,7 @@ Tests/SwiftSFTPTests/WiFiBenchmark.swift
 
 /Package.resolved
 Package.resolved
+
+# Local agent instructions
+CLAUDE.md
+AGENTS.md

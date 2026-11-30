@@ -3,7 +3,7 @@ import PathWorks
 
 extension String {
     var uint32Length: UInt32 {
-        UInt32(clamping: self.utf8.count)
+        .init(clamping: self.utf8.count)
     }
 }
 
@@ -164,7 +164,7 @@ private extension String {
             return "//" + String(dropFirst(8))
         }
         if upper.hasPrefix("//?/") || upper.hasPrefix("//./") {
-            return String(dropFirst(4))
+            return .init(dropFirst(4))
         }
         return self
     }
@@ -251,27 +251,5 @@ private extension String {
             return driveRoot
         }
         return driveRoot + components.backslashPath
-    }
-}
-
-extension String {
-    /// The string's UTF-8 bytes, prefixed with their count as a big-endian `UInt16`.
-    ///
-    /// Strings whose UTF-8 encoding exceeds `UInt16.max` bytes cannot be represented and get a clamped, therefore
-    /// undecodable, length prefix. Callers that accept untrusted names bound the length themselves first.
-    var lengthAndUTF8Bytes: Data {
-        let bytes = Data(utf8)
-        return UInt16(clamping: bytes.count).bigEndianData + bytes
-    }
-
-    /// Creates a string from a big-endian `UInt16` length prefix followed by exactly that many UTF-8 bytes.
-    ///
-    /// Returns `nil` when the prefix disagrees with the number of bytes that follow it, or when those bytes are not
-    /// valid UTF-8.
-    init?(lengthAndUTF8Bytes bytes: Data) {
-        guard let length = UInt16(bigEndianData: bytes.prefix(2)), bytes.count == 2 + Int(length) else {
-            return nil
-        }
-        self.init(data: bytes.dropFirst(2), encoding: .utf8)
     }
 }

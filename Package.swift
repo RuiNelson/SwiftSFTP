@@ -3,8 +3,9 @@
 
 import PackageDescription
 
+// swiftformat:disable reflowComments
 // BEGIN OPENSSL SOURCE MANIFEST
-// OpenSSL source manifest SHA-256: 07a07c497547770033117a40a3f6ded028419721cb05f97c3cd547182d96dae4
+// OpenSSL source manifest SHA-256: da38e7c20397de1cecd851b18b19c623de083056ad336935a44273c97060403a
 let opensslSourcePaths: [String] = [
     "crypto",
     "providers",
@@ -16,6 +17,7 @@ let opensslExcludedPaths: [String] = [
     "crypto/LPdir_vms.inc",
     "crypto/LPdir_win.inc",
     "crypto/LPdir_win32.inc",
+    "crypto/bn/bn_asm.inc",
     "crypto/des/ncbc_enc.inc",
     "crypto/ec/curve448/arch_32/arch_intrinsics.inc",
     "crypto/ec/curve448/arch_64/arch_intrinsics.inc",
@@ -139,15 +141,27 @@ let opensslExcludedPaths: [String] = [
     "providers/stores.inc",
 ]
 // END OPENSSL SOURCE MANIFEST
+// swiftformat:enable reflowComments
 
-// Every platform with a POSIX socket and libc API. Windows is the one that is not: it uses Winsock and has no system zlib.
+// Every platform with a POSIX socket and libc API. Windows is the one that is not: it uses Winsock and has no system
+// zlib.
 let posixPlatforms: [Platform] = [
-    .macOS, .iOS, .tvOS, .watchOS, .visionOS, .macCatalyst, .driverKit, .linux, .android, .openbsd, .wasi,
+    .macOS,
+    .iOS,
+    .tvOS,
+    .watchOS,
+    .visionOS,
+    .macCatalyst,
+    .driverKit,
+    .linux,
+    .android,
+    .openbsd,
+    .wasi,
 ]
 let windowsPlatforms: [Platform] = [.windows]
 
-// Prepared in the pinned SwiftSFTP-OpenSSL submodule. SwiftPM compiles these
-// portable C sources for the destination: no binary targets or build-time tools.
+// Prepared in the pinned SwiftSFTP-OpenSSL submodule. SwiftPM compiles these portable C sources for the destination: no
+// binary targets or build-time tools.
 let opensslTarget = Target.target(
     name: "OpenSSLCrypto",
     path: "Vendor/SwiftSFTP-OpenSSL/Sources/OpenSSLCrypto",
@@ -302,10 +316,10 @@ let libssh2CSettings: [CSetting] = [
     .define("_WINSOCK_DEPRECATED_NO_WARNINGS", .when(platforms: windowsPlatforms)),
 ] + legacyAlgorithmDefines.map { .define($0, .when(traits: [legacyAlgorithmsTrait])) }
 
-// zlib, compiled from the pinned Vendor/zlib submodule where the system has none (Windows). The sources are
-// one-line forwarders into the submodule, which stays unmodified, and zlib.h and zconf.h are forwarded the same way,
-// because the submodule has no include directory of its own. libssh2 builds it only on Windows; the other platforms link
-// the system's zlib.
+// zlib, compiled from the pinned Vendor/zlib submodule where the system has none (Windows). The sources are one-line
+// forwarders into the submodule, which stays unmodified, and zlib.h and zconf.h are forwarded the same way, because the
+// submodule has no include directory of its own. libssh2 builds it only on Windows; the other platforms link the
+// system's zlib.
 let zlibTarget = Target.target(
     name: "SwiftSFTPZlib",
     path: "Sources/zlib",
@@ -339,7 +353,6 @@ let swiftSFTPTarget = Target.target(
         "libssh2",
         "OpenSSLCrypto",
         .product(name: "PathWorks", package: "PathWorks"),
-        .product(name: "Logging", package: "swift-log"),
     ],
     resources: [.copy("PrivacyInfo.xcprivacy")],
     linkerSettings: [.linkedLibrary("ws2_32", .when(platforms: windowsPlatforms))]
@@ -363,8 +376,8 @@ let swiftSFTPAVFoundationTestsTarget = Target.testTarget(
     dependencies: ["SwiftSFTP", "SwiftSFTPAVFoundation"]
 )
 
-// Opt-in trait for the EXIFKit integration. While it is disabled, SwiftPM neither resolves nor fetches EXIFKit, and
-// the SwiftSFTPEXIFKit module is empty.
+// Opt-in trait for the EXIFKit integration. While it is disabled, SwiftPM neither resolves nor fetches EXIFKit, and the
+// SwiftSFTPEXIFKit module is empty.
 let exifKitTrait = "EXIFKit"
 
 let swiftSFTPEXIFKitTarget = Target.target(
@@ -384,34 +397,34 @@ let swiftSFTPEXIFKitTestsTarget = Target.testTarget(
 let package = Package(
     name: "SwiftSFTP",
     platforms: [
-        .macOS(.v11),
-        .iOS(.v14),
+        .macOS(.v12),
+        .iOS(.v15),
         .visionOS(.v1),
-        .watchOS(.v7),
-        .tvOS(.v14),
-        .macCatalyst(.v14),
+        .watchOS(.v9),
+        .tvOS(.v15),
+        .macCatalyst(.v15),
         .custom("android", versionString: "28"),
     ],
     products: [
         .library(
             name: "SwiftSFTP",
-            // OpenSSL is compiled into SwiftSFTP with SDK-private C symbols. Keeping
-            // the product dynamic also maintains the existing delivery contract.
+            // OpenSSL is compiled into SwiftSFTP with SDK-private C symbols. Keeping the product dynamic also maintains
+            // the existing delivery contract.
             type: .dynamic,
             targets: ["SwiftSFTP"]
         ),
         .library(
             name: "SwiftSFTPStatic",
-            // Consumers sharing static dependencies (for example swift-log with
-            // Citadel) need one final link step to avoid duplicate library code.
+            // Consumers sharing static dependencies (for example PathWorks) need one final link step to avoid duplicate
+            // library code.
             type: .static,
             targets: ["SwiftSFTP"]
         ),
         .library(
             name: "SwiftSFTPAVFoundation",
             type: .dynamic,
-            // Supply both modules through one product: linking the SwiftSFTP target
-            // through two dynamic products duplicates its code in Xcode's build graph.
+            // Supply both modules through one product: linking the SwiftSFTP target through two dynamic products
+            // duplicates its code in Xcode's build graph.
             targets: ["SwiftSFTP", "SwiftSFTPAVFoundation"]
         ),
         .library(
@@ -435,9 +448,8 @@ let package = Package(
         .default(enabledTraits: []),
     ],
     dependencies: [
-        .package(url: "https://github.com/RuiNelson/PathWorks.git", .upToNextMajor(from: "2.0.1")),
+        .package(url: "https://github.com/RuiNelson/PathWorks.git", .upToNextMajor(from: "2.1.0")),
         .package(url: "https://github.com/RuiNelson/EXIFKit.git", .upToNextMajor(from: "0.4.0")),
-        .package(url: "https://github.com/apple/swift-log.git", .upToNextMajor(from: "1.0.0")),
     ],
     targets: [
         opensslTarget,

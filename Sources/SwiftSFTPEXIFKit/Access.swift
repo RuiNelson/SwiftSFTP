@@ -191,7 +191,7 @@
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for the read; see ``EXIFKit/read(file:format:options:)``.
         /// - Returns: The image's metadata.
-        /// - Throws: ``AlreadyClosed``, ``NotLoggedIn``, ``FileTransferErrors``, other SFTP errors, EXIFKit's
+        /// - Throws: ``FileTransferErrors``, other SFTP errors, EXIFKit's
         /// `FileAccessError` and parsing errors, or ``SFTPFileHandleForEXIFKitError/sizeUnavailable``.
         func imageMetadata(
             path: String,
@@ -304,8 +304,8 @@
                 .appendingPathComponent(".\(name).\(UUID().uuidString.prefix(8)).exifkit.tmp")
 
             let source = try await openFile([.read], path: sourcePath, permissions: [])
-            var openSource: (any SFTPFileProtocol)? = source
-            var temporary: (any SFTPFileProtocol)?
+            var openSource: any SFTPFileProtocol? = source
+            var temporary: any SFTPFileProtocol?
             var createdTemporary = false
             do {
                 let attributes = try await source.stat

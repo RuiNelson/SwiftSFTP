@@ -47,8 +47,10 @@ import Testing
             }
         }
         #expect(digest == expected)
-        let key = try #require(SwiftSFTP_Curve25519.generateKeyPairInOpenSSHFormat())
-        #expect(SwiftSFTP_Curve25519.generatePublicKeyFromPrivateKey(openSSHFormat: key.privateKey) == key.publicKey)
+        let pair = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair()
+        let privateKey = try pair.privateKey.encode(format: .openSSH)
+        #expect(try PrivateKey(string: privateKey).publicKey.encode(format: .openSSH)
+            == pair.publicKey.encode(format: .openSSH))
     }
 }
 
@@ -61,15 +63,15 @@ func sftpDownloadAndMEGACryptoWorkInOneProcess() async throws {
     let key = try #require(env["SFTP_TEST_KEY"])
     let password = try #require(env["SFTP_TEST_PASSWORD"])
     let expectedHash = try #require(env["SFTP_TEST_SHA256"])
-    let client = try SFTPClient(
-        openSocketIn: .init(hostname: "127.0.0.1", port: port),
-        operationsTimeOut: 5,
-        hostKeyAcceptance: .shortHandAcceptedKeys([key]),
-        authentication: .init(name: "proof", auth: .password(password))
+    let location = TCPLocation(hostname: "127.0.0.1", port: port)
+    let client = try await SFTPClient(
+        location,
+        hostKeyAcceptance: .loadKnownHostsString("\(location.knownHostsFormat) \(key)"),
+        authentication: .init(name: "proof", auth: .password(password)),
+        operationsTimeOut: 5
     )
     do {
-        try await client.login()
-        let files = try await client.contentsOfDirectory(path: "/", recursive: false)
+        let files = try await client.listDirectory(path: "/", recursive: false)
         #expect(files.contains(where: { $0.fileName == "bytes.bin" }))
         let file = try await client.openFile([.read], path: "/bytes.bin")
         var received = Data()

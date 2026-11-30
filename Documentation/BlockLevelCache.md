@@ -30,9 +30,9 @@ let cache = ReferenceCache(configuration: .init())
 client.attachCache(cache)
 ```
 
-Nothing else changes in your code. Files you open, `upload` and `download`, parallel transfers, and the AVFoundation
-and EXIF integrations all read through the cache from now on. The first read of a range comes from the server; later
-reads of the same range come from memory.
+Nothing else changes in your code. Files you open, `upload` and `download`, swarms made from the client, and the
+AVFoundation and EXIF integrations all read through the cache from now on. The first read of a range comes from the
+server; later reads of the same range come from memory.
 
 With the default configuration the cache:
 
@@ -58,18 +58,28 @@ let cache = ReferenceCache(storage: storage, configuration: .init())
 
 ### Forks, several servers, and closing
 
-Clients forked from a client with a cache attached share that cache, so the connections of a parallel transfer benefit
-from each other's reads. A cache belongs to one server: for another server, create another `ReferenceCache`. Caches
+Clients forked from a client with a cache attached share that cache. A swarm shares one cache across all its
+connections: attach it to the swarm, or make the swarm from a client that has one.
+
+```swift
+let swarm = try await SFTPSwarm(client, numberOfForksToCreate: 3)
+swarm.attachCache(cache)
+```
+
+Every connection, the replacements of broken ones and those added later included, reads through it, so the
+connections benefit from each other's reads, striped transfers included, and a rename or delete on one connection
+reaches the files open on the others. `swarm.detachCache()` detaches it from all of them. A cache belongs to one server: for another server, create another `ReferenceCache`. Caches
 for different servers can share one `InMemoryCacheStorage`, and with it one budget.
 
-When you are done, detach the cache and close it:
+When you are done, detach the cache and let it go:
 
 ```swift
 client.detachCache()
-await cache.close()
 ```
 
-Closing the client detaches the cache but does not close it, since other clients may still use it.
+Closing the client detaches the cache as well. A cache has no `close()`: releasing it leaves the bytes it stored in its
+storage, which evicts them as it evicts any others. Call `await cache.removeAll()` to drop them at once; the cache goes
+on working afterwards.
 
 ### A configured cache with a control connection
 
@@ -78,7 +88,7 @@ browsing folders feels slow, `ReferenceCache.Configuration` lets you trade a lit
 options need the cache to talk to the server itself, over a **control connection** of its own:
 
 ```swift
-let control = try await client.fork(loggedIn: true)
+let control = try await client.fork()
 let cache = try await ReferenceCache(
     storage: InMemoryCacheStorage(byteBudget: 128 * 1024 * 1024),
     controlConnection: control,
@@ -94,7 +104,7 @@ client.attachCache(cache)
 
 Line by line:
 
-- `client.fork(loggedIn: true)` opens the control connection, a second logged-in connection to the same server. Opening
+- `client.fork()` opens the control connection, a second logged-in connection to the same server. Opening
   it is up to you: fork **before** attaching any cache to the client, so that this connection does not go through a
   cache itself, and use it for nothing else while the cache has it.
 - `trustPolicy: .statOnServer` has the cache stat a file on the server before answering from it, so changes made by
@@ -106,12 +116,14 @@ Line by line:
   client never do.
 - `resolvesRelativePaths: true` lets a relative path and an absolute path to the same file share what is cached.
 
-The control connection stays yours: neither closing the client nor `cache.close()` closes it. When done, detach the
-cache, close it, then close the connection; close the connection too if the initializer throws:
+For a swarm, fork the control connection from the client before making the swarm of it, then attach the cache to the
+swarm.
+
+The control connection stays yours: closing the client does not close it. When done, detach the cache, then close the
+connection; close the connection too if the initializer throws:
 
 ```swift
 client.detachCache()
-await cache.close()
 try await control.close()
 ```
 
@@ -246,7 +258,7 @@ A cache that checks files against the server needs a connection of its own. Fork
 cache, so that connection does not go through the cache itself, and close it when you close the cache:
 
 ```swift
-let control = try await client.fork(loggedIn: true)
+let control = try await client.fork()
 client.attachCache(MyCache(controlConnection: control))
 ```
 

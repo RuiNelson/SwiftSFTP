@@ -15,19 +15,27 @@
         private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
         private var lastReader: MediaReaderID = 0
 
-        /// Creates a loader with one worker per client, each opening `path` read-only on its own connection.
+        /// Creates a loader with `workers` workers, each opening `path` read-only through `client` on its first fetch.
+        ///
+        /// A swarm opens each handle on an idle connection with the fewest open handles, which spreads the workers over
+        /// its connections.
         convenience init(
-            clients: [any SFTPClientProtocol],
+            client: any SFTPClientProtocol,
+            workers: Int,
             path: String,
             contentType: UTType,
             readAheadSize: Int,
             stripeSize: Int
         ) {
-            let openers = clients.map { client -> @Sendable () async throws -> any SFTPFileProtocol in
-                { try await client.openFile(.read, path: path, permissions: []) }
+            let opener: @Sendable () async throws -> any SFTPFileProtocol = {
+                try await client.openFile(.read, path: path, permissions: [])
             }
             self.init(
-                source: MediaSource(openers: openers, readAheadSize: readAheadSize, stripeSize: stripeSize),
+                source: MediaSource(
+                    openers: Array(repeating: opener, count: max(workers, 1)),
+                    readAheadSize: readAheadSize,
+                    stripeSize: stripeSize
+                ),
                 contentType: contentType
             )
         }
@@ -103,7 +111,7 @@
                 guard await onQueue(request, { loadingRequest in
                     if let info = loadingRequest.contentInformationRequest {
                         info.contentType = contentType.identifier
-                        info.contentLength = size
+                        info.contentLength = Int64(clamping: size)
                         info.isByteRangeAccessSupported = true
                     }
                 }) else { return }
@@ -116,7 +124,7 @@
                         // Hands over whatever has arrived, so playback can start before a whole stripe is in.
                         let data = try await source.read(at: offset, upTo: Int(clamping: end - offset), reader: reader)
                         guard await onQueue(request, { $0.dataRequest?.respond(with: data) }) else { return }
-                        offset += Int64(data.count)
+                        offset += FileSize(data.count)
                     }
                 }
 
@@ -154,14 +162,15 @@
 
     /// Snapshots the data request on its delegate queue.
     private struct RequestedRange: Sendable {
-        let start: Int64
-        let end: Int64
+        let start: FileOffset
+        let end: FileOffset
         let toEnd: Bool
 
         init(_ dataRequest: AVAssetResourceLoadingDataRequest) {
-            start = dataRequest.currentOffset
-            let (end, overflow) = dataRequest.requestedOffset
-                .addingReportingOverflow(Int64(dataRequest.requestedLength))
+            // AVFoundation counts in `Int64`; a negative value is no position in the file.
+            start = FileOffset(clamping: dataRequest.currentOffset)
+            let (end, overflow) = FileOffset(clamping: dataRequest.requestedOffset)
+                .addingReportingOverflow(FileSize(clamping: dataRequest.requestedLength))
             self.end = overflow ? .max : end
             toEnd = dataRequest.requestsAllDataToEndOfResource
         }

@@ -4,6 +4,34 @@ import Testing
 
 // MARK: - Shared SFTPClient Test Helpers
 
+/// Expects `operation` to be a misuse and to throw `error`, as a release build does: a debug build would stop at the
+/// assertion failure instead, so the check runs with the assertion off. See `MisuseTests` for the debug side.
+func expectMisuse(
+    _ error: MisuseError,
+    sourceLocation: SourceLocation = #_sourceLocation,
+    _ operation: () async throws -> some Any
+) async {
+    await MisuseScope.$assertsOnMisuse.withValue(false) {
+        await #expect(throws: error, sourceLocation: sourceLocation) {
+            _ = try await operation()
+        }
+    }
+}
+
+/// Collects the failures a `deinitErrorHandler` receives, from whichever thread reports them.
+final class DeinitErrorRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _errors: [DeinitError] = []
+
+    var errors: [DeinitError] {
+        lock.withLock { _errors }
+    }
+
+    var handler: DeinitErrorHandler {
+        { [self] error in lock.withLock { _errors.append(error) } }
+    }
+}
+
 extension TS {
     static let testUser = "bulbasaur"
     static let testHome = "/home/bulbasaur"
@@ -13,20 +41,24 @@ extension TS {
     static let keyPassphrase = "secret123"
 }
 
+/// Creates a client, which connects and logs in.
 func makeClient(
     user: String = TS.testUser,
     auth: UserAuthentication = UserAuthentication(name: TS.testUser, auth: .password(TS.password)),
     hostname: String = TS.hostname,
     port: Int = TS.port,
     hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
-    timeout: TimeInterval? = 15.0
-) throws -> SFTPClient {
-    try SFTPClient(
-        openSocketIn: TCPLocation(hostname: hostname, port: port),
-        operationsTimeOut: timeout,
+    loginTimeout: TimeInterval = 15.0,
+    timeout: TimeInterval? = 15.0,
+    deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
+) async throws -> SFTPClient {
+    try await SFTPClient(
+        TCPLocation(hostname: hostname, port: port),
         hostKeyAcceptance: hostKeyAcceptance,
         authentication: auth,
-        logger: nil
+        loginTimeOut: loginTimeout,
+        operationsTimeOut: timeout,
+        deinitErrorHandler: deinitErrorHandler
     )
 }
 
@@ -34,31 +66,29 @@ func makeLoggedInClient(
     user: String = TS.testUser,
     auth: UserAuthentication = UserAuthentication(name: TS.testUser, auth: .password(TS.password)),
     hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
-    loginTimeout: TimeInterval = 15.0
+    loginTimeout: TimeInterval = 15.0,
+    deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
 ) async throws -> SFTPClient {
-    try await loginWithRetry(timeOut: loginTimeout) {
-        try makeClient(user: user, auth: auth, hostKeyAcceptance: hostKeyAcceptance)
+    try await loginWithRetry {
+        try await makeClient(
+            user: user,
+            auth: auth,
+            hostKeyAcceptance: hostKeyAcceptance,
+            loginTimeout: loginTimeout,
+            deinitErrorHandler: deinitErrorHandler
+        )
     }
 }
 
-/// Logs in on a freshly constructed client, retrying up to 3 times when the handshake fails for a transient
-/// connection-level reason (observed as intermittent KEX/socket/channel failures through Docker Desktop's port
-/// forwarding on macOS). Non-transient errors (authentication or host-key rejections) are rethrown immediately without
-/// retrying, so tests asserting a specific failure reason still see it.
+/// Creates a client, retrying up to 3 times when the handshake fails for a transient connection-level reason (observed
+/// as intermittent KEX/socket/channel failures through Docker Desktop's port forwarding on macOS). Non-transient errors
+/// (authentication or host-key rejections) are rethrown immediately without retrying, so tests asserting a specific
+/// failure reason still see it.
 func loginWithRetry(
-    timeOut: TimeInterval = 15.0,
-    makeClient: () throws -> SFTPClient
+    makeClient: () async throws -> SFTPClient
 ) async throws -> SFTPClient {
     try await retryingTransientConnectionFailure {
-        let client = try makeClient()
-        do {
-            try await client.login(timeOut: timeOut)
-            return client
-        }
-        catch {
-            try? await client.close()
-            throw error
-        }
+        try await makeClient()
     }
 }
 
@@ -68,7 +98,7 @@ func loginWithRetry(
 func retryingTransientConnectionFailure<T>(
     _ operation: () async throws -> T
 ) async throws -> T {
-    var lastError: (any Error)?
+    var lastError: any Error?
     for attempt in 1 ... 3 {
         do {
             return try await operation()
@@ -128,23 +158,15 @@ func expectRejects<E: Error & Equatable>(
     }
 }
 
-/// Asserts that logging in on a freshly constructed client fails with `expectedError`, retrying up to 3 times when the
-/// handshake itself fails first for a transient connection-level reason.
+/// Asserts that creating a client fails with `expectedError`, retrying up to 3 times when the handshake itself fails
+/// first for a transient connection-level reason.
 func expectLoginRejects(
     _ expectedError: some Error & Equatable,
-    timeOut: TimeInterval = 10.0,
-    makeClient: () throws -> SFTPClient
+    makeClient: () async throws -> SFTPClient
 ) async throws {
     try await expectRejects(expectedError) {
-        let client = try makeClient()
-        do {
-            try await client.login(timeOut: timeOut)
-            try? await client.close()
-        }
-        catch {
-            try? await client.close()
-            throw error
-        }
+        let client = try await makeClient()
+        try? await client.close()
     }
 }
 
@@ -170,12 +192,13 @@ func loggedInClientOrSkip(
 func withClient(
     user: String = TS.testUser,
     auth: UserAuthentication? = nil,
+    deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler,
     _ body: (SFTPClient) async throws -> Void
 ) async throws {
     let auth = auth ?? UserAuthentication(name: user, auth: .password(TS.password))
     let client: SFTPClient
     do {
-        client = try await makeLoggedInClient(user: user, auth: auth)
+        client = try await makeLoggedInClient(user: user, auth: auth, deinitErrorHandler: deinitErrorHandler)
     }
     catch {
         Issue.record("Test server unavailable: \(error)")

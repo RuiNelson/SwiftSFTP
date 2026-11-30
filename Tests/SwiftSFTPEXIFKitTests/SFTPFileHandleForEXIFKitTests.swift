@@ -144,10 +144,10 @@
             let loaded = try await metadata.loadingThumbnail()
 
             try await file.close()
-            await #expect(throws: AlreadyClosed.self) {
+            await #expect(throws: MisuseError.fileUsedAfterClosing) {
                 try await metadata.readThumbnail()
             }
-            await #expect(throws: AlreadyClosed.self) {
+            await #expect(throws: MisuseError.fileUsedAfterClosing) {
                 try await EXIFKit.write(metadata, from: MemorySFTPFile(data: jpeg), to: MemorySFTPFile(data: Data()))
             }
 
@@ -267,7 +267,7 @@
         func closedFile() async throws {
             let file = MemorySFTPFile(data: Data(count: 10))
             try await file.close()
-            await #expect(throws: AlreadyClosed.self) {
+            await #expect(throws: MisuseError.fileUsedAfterClosing) {
                 try await file.handle.read(at: 0, count: 1)
             }
         }
@@ -329,7 +329,7 @@
         private var writes = 0
         private var fsyncs = 0
         private var limits: [UInt64?] = []
-        private var nextFsyncError: (any Error)?
+        private var nextFsyncError: any Error?
 
         init(data: Data, chunkSize: Int = 1024, reportedSize: UInt64? = nil, reportsSize: Bool = true) {
             storage = data
@@ -339,7 +339,7 @@
         }
 
         var handle: SFTPFileHandleForEXIFKit {
-            SFTPFileHandleForEXIFKit(self)
+            .init(self)
         }
 
         var contents: Data {
@@ -366,7 +366,7 @@
             lock.withLock { fsyncs }
         }
 
-        var fsyncError: (any Error)? {
+        var fsyncError: any Error? {
             get { lock.withLock { nextFsyncError } }
             set { lock.withLock { nextFsyncError = newValue } }
         }
@@ -437,7 +437,7 @@
 
         func set(_ attributes: FileAttributes) async throws {
             try await set(
-                size: attributes.flags.contains(.size) ? Int64(attributes.fileSize) : nil,
+                size: attributes.flags.contains(.size) ? attributes.fileSize : nil,
                 owner: nil,
                 date: nil,
                 permissions: nil
@@ -445,7 +445,7 @@
         }
 
         func set(
-            size: Int64?,
+            size: FileSize?,
             owner _: (uid: Int, gid: Int)?,
             date _: (modification: Date, access: Date)?,
             permissions _: POSIXPermissions?
@@ -482,7 +482,8 @@
 
         private func checkOpen() throws {
             if closed {
-                throw AlreadyClosed()
+                // A real file also reports this to its client's handler.
+                throw MisuseError.fileUsedAfterClosing
             }
         }
     }

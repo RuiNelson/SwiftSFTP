@@ -36,7 +36,7 @@ struct SFTPReadOnlyRegressionTests {
     @Test("a listed whitespace filename opens using its exact path")
     func exactWhitespacePath() async throws {
         try await withFixture { client in
-            let entries = try await client.contentsOfDirectory(path: "/")
+            let entries = try await client.listDirectory(path: "/")
             #expect(entries.contains { $0.fileName == " spaced.bin " })
             let handle = try await client.openFile(.read, path: "/ spaced.bin ", permissions: [])
             do {
@@ -57,14 +57,15 @@ struct SFTPReadOnlyRegressionTests {
         let key = try #require(environment["SWIFTSFTP_REGRESSION_HOST_KEY"])
         let user = try #require(environment["SWIFTSFTP_REGRESSION_USERNAME"])
         let password = try #require(environment["SWIFTSFTP_REGRESSION_PASSWORD"])
-        let client = try SFTPClient(
-            openSocketIn: .init(hostname: host, port: port),
-            operationsTimeOut: 5,
-            hostKeyAcceptance: .shortHandAcceptedKeys([key]),
-            authentication: .init(name: user, auth: .password(password))
+        let location = TCPLocation(hostname: host, port: port)
+        let client = try await SFTPClient(
+            location,
+            hostKeyAcceptance: .loadKnownHostsString("\(location.knownHostsFormat) \(key)"),
+            authentication: .init(name: user, auth: .password(password)),
+            loginTimeOut: 5,
+            operationsTimeOut: 5
         )
         do {
-            try await client.login(timeOut: 5)
             try await operation(client)
             try await client.close()
         }

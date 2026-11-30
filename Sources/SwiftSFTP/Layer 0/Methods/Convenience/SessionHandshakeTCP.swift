@@ -16,7 +16,7 @@ import Foundation
     }()
 
     private func winsockError(_ function: String, code: Int32 = WSAGetLastError()) -> LibSSH2Error {
-        LibSSH2Error.badSocket("\(function) failed (Winsock error \(code))")
+        .badSocket("\(function) failed (Winsock error \(code))")
     }
 #endif
 
@@ -60,6 +60,21 @@ public func CloseSocket(_ socket: SwiftSFTPSocket) throws {
     #endif
 }
 
+/// Sets `TCP_NODELAY`, ignoring a failure: the connection works without it, only with more latency.
+private func setTCPNoDelay(_ socket: SwiftSFTPSocket) {
+    var enabled: Int32 = 1
+
+    #if os(Windows)
+        _ = withUnsafePointer(to: &enabled) {
+            $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout<Int32>.size) {
+                setsockopt(socket, Int32(IPPROTO_TCP.rawValue), TCP_NODELAY, $0, Int32(MemoryLayout<Int32>.size))
+            }
+        }
+    #else
+        _ = setsockopt(socket, Int32(IPPROTO_TCP), TCP_NODELAY, &enabled, socklen_t(MemoryLayout<Int32>.size))
+    #endif
+}
+
 /// Opens a TCP connection to a host, performs the SSH handshake, and returns the connected socket.
 ///
 /// `host` may be a hostname, IPv4 address, or IPv6 address. The returned socket remains owned by the caller and must be
@@ -69,9 +84,16 @@ public func CloseSocket(_ socket: SwiftSFTPSocket) throws {
 ///   - session: The session that will perform the handshake.
 ///   - host: Hostname, IPv4 address, or IPv6 address to connect to.
 ///   - port: TCP port number.
+///   - noDelay: Whether to set `TCP_NODELAY` on the socket, so small SFTP requests are sent at once instead of waiting
+/// for Nagle's algorithm. OpenSSH does the same. Failing to set it is not an error.
 /// - Returns: The connected socket descriptor.
 /// - Throws: ``LibSSH2Error`` for address lookup, connection, or handshake failures.
-public func SessionHandshakeTCP(session: LibSSH2Session, host: String, port: Int) throws -> SwiftSFTPSocket {
+public func SessionHandshakeTCP(
+    session: LibSSH2Session,
+    host: String,
+    port: Int,
+    noDelay: Bool = true
+) throws -> SwiftSFTPSocket {
     #if os(Windows)
         let startup = winsockStartup
         guard startup == 0 else {
@@ -106,6 +128,10 @@ public func SessionHandshakeTCP(session: LibSSH2Session, host: String, port: Int
         #endif
         if isValid {
             if connectResult == 0 {
+                if noDelay {
+                    setTCPNoDelay(descriptor)
+                }
+
                 do {
                     try SessionHandshake(session: session, socket: descriptor)
                     return descriptor

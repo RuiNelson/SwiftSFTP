@@ -39,11 +39,11 @@ Unix-like hosts run commands under a persistent `/bin/sh -s` channel (not bash).
 While a framed shell command is waiting for completion, the agent temporarily disables the session's ordinary blocking
 timeout so long silent remote work (large copies, archives, downloads) is not cut short by a short `operationsTimeOut`.
 If a command fails mid-stream in a way that may desynchronize the channel, the agent closes itself and further
-operations throw `AlreadyClosed`.
+operations throw `ShellAgentError.channelClosedAfterFailure`; open a new agent to go on.
 
-Call `close()` when you are done (same lifecycle as an open `SFTPFile`). The agent inherits the client's
-`trapOnDeInitWithoutClose` setting: if that flag is `true` and the agent is destroyed without `close()`, the process
-raises `SIGTRAP` in debug. Closing the agent after the parent client is already closed is safe (no trap).
+Call `close()` to close the channel now, or release the agent and it closes itself in the background (same lifecycle
+as an open `SFTPFile`). Using it after its own `close()` or its client's is a misuse: a debug build stops, and a release
+build throws `MisuseError`. Closing the agent after the parent client is already closed is safe and does nothing.
 
 ---
 
@@ -131,8 +131,8 @@ try await agent.concat(
 )
 ```
 
-Parent directories of `to` are created when supported. An empty `files` array throws
-`ShellAgentError.invalidArgument`. Under the hood this is `cat … > dest` on Unix, `copy /b` on Windows Command Prompt,
+Parent directories of `to` are created when supported. An empty `files` array stops the process with a precondition
+failure. Under the hood this is `cat … > dest` on Unix, `copy /b` on Windows Command Prompt,
 and a PowerShell stream copy when the agent is in the PowerShell family.
 
 ---
@@ -149,15 +149,14 @@ try await agent.createZeros(file: "/data/blank-1GiB.bin", length: 1_073_741_824)
 try await agent.createRandomData(file: "/data/random-64MiB.bin", length: 64 * 1024 * 1024)
 ```
 
-`length` must be non-negative (`0` creates an empty file). Parent directories of `file` are created when supported.
-Negative lengths throw `ShellAgentError.invalidArgument`.
+`length` is a `FileSize` (`UInt64`); `0` creates an empty file. Parent directories of `file` are created when supported.
 
 ---
 
 ## Create archives
 
 Three APIs build archives on the server from remote paths. Parent directories of `output` are created when supported.
-An empty `input` array (or, for ZIP / 7-Zip, a level outside `0...9`) throws `ShellAgentError.invalidArgument`.
+An empty `input` array (or, for ZIP / 7-Zip, a level outside `0...9`) stops the process with a precondition failure.
 
 ```swift
 try await agent.tar(

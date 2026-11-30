@@ -7,7 +7,7 @@ SwiftSFTP includes OpenSSL-backed key utilities under `Sources/SwiftSFTP/Cryptog
    `ssh-keygen -y`.
 3. [Validating existing key pairs](#validating-existing-key-pairs) — check user authentication keys, and whether a
    private and a public key belong together.
-4. [Validating host key entries](#validating-host-key-entries) — check `known_hosts` lines and shorthand host keys.
+4. [Validating host key entries](#validating-host-key-entries) — check `known_hosts` lines.
 
 Everything here runs offline: no API contacts a server. A [reference](#reference) of algorithms, formats, and errors
 follows the four tasks.
@@ -17,12 +17,11 @@ The main types are:
 | Type | Role |
 |------|------|
 | `AsymmetricCryptography` | One namespace per algorithm (`EdDSA.Ed25519`, `ECDSA.P256`, `RSA`, …), each able to generate keys. |
+| `AsymmetricAlgorithm` | The protocol those algorithms conform to; a key's `algorithm` is one of them. |
 | `PrivateKey` | A private key of any supported algorithm, together with its `publicKey`. |
 | `PublicKey` | A public key of any supported algorithm. |
 | `AsymmetricKeyPair` | A `privateKey` and its `publicKey`, as returned by key generation. |
-| `AsymmetricKeyType` | The algorithm and parameters of a key (`.ed25519`, `.ecdsaP256`, `.rsa`, …). |
-| `KeyValidation` (on `String`) | `Bool` checks for private and public key text. |
-| `String.isValid_HostKey` / `isValid_ShortHandHostKey` | `Bool` checks for host key entries. |
+| `String.isValid_HostKey` | `Bool` check for `known_hosts` lines. |
 
 ---
 
@@ -60,7 +59,7 @@ let rsaPair = try AsymmetricCryptography.RSA.generateKeyPair(bits: 4096)
 ```
 
 Ed448, ML-DSA, and SLH-DSA keys can be generated too, but OpenSSH does not define them, so they cannot be used to
-log in to an SSH server, and they have no `.openSSH` encoding. See [Algorithms](#algorithms) for the full list.
+log in to an SSH server. See [Algorithms](#algorithms) for the full list.
 
 Every namespace conforms to `AsymmetricAlgorithm`, so code can take the algorithm as a parameter:
 
@@ -141,12 +140,13 @@ let pem = try publicKey.encode(format: .pem)               // "-----BEGIN PUBLIC
 let der = publicKey.derRepresentation                      // DER-encoded SubjectPublicKeyInfo
 ```
 
-`privateKey.type` tells you which algorithm the key uses.
+`privateKey.algorithm` tells you which algorithm the key uses.
 
 ### What `PrivateKey(string:passphrase:)` reads
 
 - OpenSSH private keys (`BEGIN OPENSSH PRIVATE KEY`), unencrypted or encrypted with aes128/192/256-ctr,
-  aes128/192/256-cbc, or aes128/256-gcm@openssh.com. `chacha20-poly1305@openssh.com` is not supported.
+  aes128/192/256-cbc, aes128/256-gcm@openssh.com, chacha20-poly1305@openssh.com, or 3des-cbc: every cipher
+  `ssh-keygen -Z` accepts.
 - PKCS#8 (`BEGIN PRIVATE KEY`, or `BEGIN ENCRYPTED PRIVATE KEY`).
 - Algorithm-specific PEM (`BEGIN RSA PRIVATE KEY`, `BEGIN EC PRIVATE KEY`), unencrypted or with legacy PEM encryption.
 
@@ -163,7 +163,8 @@ it indefinitely. `ssh-keygen` uses 16 rounds by default.
 ### Requiring a particular algorithm
 
 When the key must be of one algorithm, derive the pair through that algorithm's namespace.
-`derivePublicKey(from:)` returns the `AsymmetricKeyPair` and throws `keyTypeMismatch` for a key of any other type:
+`derivePublicKey(from:)` returns the `AsymmetricKeyPair` and throws `algorithmMismatch` for a key of any other
+algorithm:
 
 ```swift
 let pair = try AsymmetricCryptography.EdDSA.Ed25519.derivePublicKey(from: privateKey)
@@ -180,14 +181,10 @@ to another key is rejected with `invalidKeyData`, so `privateKey.publicKey` is a
 
 ## Validating Existing Key Pairs
 
-Before using keys you did not create — imported by a user, read from disk, pasted into a form — check them. SwiftSFTP
-offers two styles:
-
-- **`Bool` checks** on `String`, through `KeyValidation`, for a quick yes or no.
-- **Throwing initializers** (`PrivateKey(string:passphrase:)`, `PublicKey(string:)`), when you need the reason a key
-  was rejected or the parsed key itself.
-
-Both apply the same checks. None of them tells you whether a server will authorize a key; see
+Before using keys you did not create — imported by a user, read from disk, pasted into a form — parse them with the
+throwing initializers `PrivateKey(string:passphrase:)` and `PublicKey(string:)`. A key that parses is valid, and the
+error says why one that does not was rejected. Use the failable `PrivateKey(_:)` and `PublicKey(_:)` for a quick yes
+or no. None of them tells you whether a server will authorize a key; see
 [What these APIs do not check](#what-these-apis-do-not-check).
 
 ### Valid keys and keys SSH accepts
@@ -196,8 +193,8 @@ There are two levels of validity:
 
 | Level | Checks | Accepts |
 |-------|--------|---------|
-| Valid | `isValid_PrivateKey`, `isValid_PublicKey`, `PrivateKey`, `PublicKey` | A well-formed, valid key of any [supported algorithm](#algorithms). No policy applies: a 768-bit RSA key is a valid key. |
-| Accepted by SSH | `isValidForSSH_PrivateKey(passphrase:)`, `isValidForSSH_PublicKey` | A valid key that OpenSSH will also use: Ed25519, ECDSA P-256/P-384/P-521, or RSA with a 1024- to 16384-bit modulus and a public exponent above 1. Ed448, ML-DSA, and SLH-DSA keys are rejected. |
+| Valid | `PrivateKey`, `PublicKey` | A well-formed, valid key of any [supported algorithm](#algorithms). No policy applies: a 768-bit RSA key is a valid key. |
+| Accepted by SSH | `validForSSHAuth` on `PrivateKey` and `PublicKey` | A valid key that OpenSSH will also use: Ed25519, ECDSA P-256/P-384/P-521, or RSA with a 1024- to 16384-bit modulus and a public exponent above 1. Ed448, ML-DSA, and SLH-DSA keys are rejected. |
 
 A key is valid when:
 
@@ -218,17 +215,17 @@ import SwiftSFTP
 
 let keyText = try String(contentsOfFile: "/Users/me/.ssh/id_ecdsa", encoding: .utf8)
 
-keyText.isValid_PrivateKey                                   // valid and unencrypted
-keyText.isValid_PrivateKey(passphrase: "passphrase")         // valid, encrypted or not
-keyText.isValidForSSH_PrivateKey(passphrase: "passphrase")   // valid, and SFTPClient can log in with it
-keyText.privateKeyType(passphrase: "passphrase")             // e.g. .ecdsaP256, or nil
+let key = try PrivateKey(string: keyText, passphrase: "passphrase")
+key.algorithm       // e.g. AsymmetricCryptography.ECDSA.P256.self
+key.validForSSHAuth // true when SFTPClient can log in with it
+
+PrivateKey(keyText) // nil when the key is invalid or encrypted
 ```
 
-Passphrases follow one rule everywhere: unencrypted keys pass whatever the passphrase, and encrypted keys must
-decrypt with it. A `nil` or empty passphrase therefore rejects every encrypted key. The properties without a
-`passphrase:` parameter (`isValid_PrivateKey`, `privateKeyType`) accept only unencrypted keys.
+Passphrases follow one rule everywhere: unencrypted keys parse whatever the passphrase, and encrypted keys must
+decrypt with it. A `nil` or empty passphrase therefore rejects every encrypted key.
 
-OpenSSH keys encrypted with more than 1024 bcrypt rounds fail these checks, since SwiftSFTP will not decrypt them.
+OpenSSH keys encrypted with more than 1024 bcrypt rounds are rejected, since SwiftSFTP will not decrypt them.
 `SFTPClient` still tries such keys last during authentication, when libssh2 decrypts them itself.
 
 ### Public keys
@@ -239,34 +236,29 @@ a trailing comment but without leading options:
 ```swift
 let line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIMQcpIxd7XrCEeqjqair0YJgbOJzhna+0ZqQKFp/w1s user@host"
 
-line.isValid_PublicKey      // true
-line.isValidForSSH_PublicKey // true
-line.publicKeyType          // .ed25519
+let key = try PublicKey(string: line)
+key.algorithm       // AsymmetricCryptography.EdDSA.Ed25519.self
+key.validForSSHAuth // true
 ```
 
 ### Checking for a particular algorithm
 
-Compare `privateKeyType` or `publicKeyType` with the `AsymmetricKeyType` you expect:
+Compare the key's `algorithm` with the algorithm you expect:
 
 ```swift
-if keyText.privateKeyType(passphrase: "passphrase") == .ed25519 {
+if let key = try? PrivateKey(string: keyText, passphrase: "passphrase"),
+   key.algorithm == AsymmetricCryptography.EdDSA.Ed25519.self {
     // a decryptable Ed25519 private key
 }
 ```
 
-Shortcuts exist for the SSH algorithms. Each private key check also has a `passphrase:` variant, such as
-`isValid_RSA_PrivateKey(passphrase:)`:
+`algorithm` reports validity only: it is `AsymmetricCryptography.RSA.self` for a 768-bit RSA key. Check
+`validForSSHAuth` as well when the key is meant for SSH.
 
-| Algorithm | Private key | Public key |
-|-----------|-------------|------------|
-| Ed25519 | `isValid_Curve25519_PrivateKey` | `isValid_Curve25519_PublicKey` |
-| ECDSA P-256 | `isValid_P256_PrivateKey` | `isValid_P256_PublicKey` |
-| ECDSA P-384 | `isValid_P384_PrivateKey` | `isValid_P384_PublicKey` |
-| ECDSA P-521 | `isValid_P521_PrivateKey` | `isValid_P521_PublicKey` |
-| RSA | `isValid_RSA_PrivateKey` | `isValid_RSA_PublicKey` |
-
-These check validity only: `isValid_RSA_PublicKey` is `true` for a 768-bit RSA key. Combine them with
-`isValidForSSH_…` when the key is meant for SSH.
+In Swift Testing, `#expect(key.algorithm == AsymmetricCryptography.EdDSA.Ed25519.self)` does not compile, because
+the macro cannot take an `any AsymmetricAlgorithm.Type` operand. Compare outside the macro, or with a function of your
+own that does. Filter algorithms with a closure such as `{ $0.isAvailable }`, not a key path: with Swift 6.4,
+`\.isAvailable` on `any AsymmetricAlgorithm.Type` crashes the compiler.
 
 ### Checking that a private and a public key belong together
 
@@ -304,31 +296,23 @@ do {
 }
 ```
 
-`PrivateKey` and `PublicKey` apply no SSH policy. Check `isValidForSSH_…` as well when the key is meant for SSH.
+`PrivateKey` and `PublicKey` apply no SSH policy. Check `validForSSHAuth` as well when the key is meant for SSH.
 
 ### Keys configured for `SFTPClient`
 
 The key types `SFTPClient` authenticates with apply the same checks:
 
-- `PrivateKeyString` and `PrivateKeyFile` have `valid` (any valid key) and `isValidForSSH` (a key OpenSSH accepts).
-  `PrivateKeyFile` reads the file each time.
-- Their `algorithm` property returns the key's `SSHUserKeyAlgorithm` (`.ed25519`, `.ecdsaP256`, …, `.rsa`), or `nil`
-  for a key SSH will not use. `isValidForSSH` is `true` exactly when `algorithm` is non-`nil`.
+- `SSHUserKeyAlgorithm(privateKey:)` returns a `PrivateKey`'s family (`.ed25519`, `.ecdsaP256`, …, `.rsa`), or `nil`
+  for a key SSH will not use. `SFTPClient` rejects such keys with `SFTPClientInvalidConfig.invalidPrivateKey`.
 - `SSHUserKeyAlgorithm.detect(from:passphrase:)` does the same for key text.
 
 ---
 
 ## Validating Host Key Entries
 
-A host key entry pairs a server's public host key with the hosts it belongs to. Validate entries before storing them
-or passing them to `HostKeyAcceptance`, so that a malformed entry is caught early instead of failing at login.
-
-There are two shapes of entry, each with its own check on `String`:
-
-| Shape | Example | Check | Used by |
-|-------|---------|-------|---------|
-| Full `known_hosts` line | `example.com ssh-ed25519 AAAA… [comment]` | `isValid_HostKey` | `known_hosts` files, `.loadFromFile`, `.loadFromFileString` |
-| Shorthand host key | `ssh-ed25519 AAAA…` | `isValid_ShortHandHostKey` | `.shortHandAcceptedKeys` |
+A host key entry is a `known_hosts` line: the hosts it belongs to, then the server's public host key, then an optional
+comment. Check entries with `String.isValid_HostKey` before storing them or passing them to
+`.loadKnownHostsFile` or `.loadKnownHostsString`, so that a malformed entry is caught early instead of failing at login.
 
 ```swift
 import SwiftSFTP
@@ -336,12 +320,12 @@ import SwiftSFTP
 let line = "example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIMQcpIxd7XrCEeqjqair0YJgbOJzhna+0ZqQKFp/w1s"
 line.isValid_HostKey // true
 
-let shorthand = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIMQcpIxd7XrCEeqjqair0YJgbOJzhna+0ZqQKFp/w1s"
-shorthand.isValid_ShortHandHostKey // true
+let keyWithoutHost = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIMQcpIxd7XrCEeqjqair0YJgbOJzhna+0ZqQKFp/w1s"
+keyWithoutHost.isValid_HostKey // false
+"\(TCPLocation(hostname: "example.com").knownHostsFormat) \(keyWithoutHost)".isValid_HostKey // true
 ```
 
-A full line may end with a comment. A shorthand key must be exactly two fields, so remove any comment before
-checking it.
+A key stored without its host becomes a line once prefixed with `TCPLocation.knownHostsFormat`.
 
 ### Host key algorithms
 
@@ -381,22 +365,23 @@ Wildcard patterns (`*.example.com`) and negations (`!host`) are not accepted.
 
 ### Algorithms
 
-| Namespace | `AsymmetricKeyType` | OpenSSH name |
-|-----------|---------------------|--------------|
-| `AsymmetricCryptography.EdDSA.Ed25519` | `.ed25519` | `ssh-ed25519` |
-| `AsymmetricCryptography.EdDSA.Ed448` | `.ed448` | — |
-| `AsymmetricCryptography.ECDSA.P256` / `P384` / `P521` | `.ecdsaP256` / `.ecdsaP384` / `.ecdsaP521` | `ecdsa-sha2-nistp256` / `384` / `521` |
-| `AsymmetricCryptography.RSA` | `.rsa` | `ssh-rsa` |
-| `AsymmetricCryptography.MLDSA.MLDSA44` / `MLDSA65` / `MLDSA87` | `.mlDSA44` / `.mlDSA65` / `.mlDSA87` | — |
-| `AsymmetricCryptography.SLHDSA.SHA2_128s` … `SHAKE_256f` (12 parameter sets) | `.slhDSA_SHA2_128s` … `.slhDSA_SHAKE_256f` | — |
+| Algorithm | OpenSSH name |
+|-----------|--------------|
+| `AsymmetricCryptography.EdDSA.Ed25519` | `ssh-ed25519` |
+| `AsymmetricCryptography.EdDSA.Ed448` | — |
+| `AsymmetricCryptography.ECDSA.P256` / `P384` / `P521` | `ecdsa-sha2-nistp256` / `384` / `521` |
+| `AsymmetricCryptography.RSA` | `ssh-rsa` |
+| `AsymmetricCryptography.MLDSA.MLDSA44` / `MLDSA65` / `MLDSA87` | — |
+| `AsymmetricCryptography.SLHDSA.SHA2_128s` … `SHAKE_256f` (12 parameter sets) | — |
 
-`AsymmetricKeyType.openSSHName` returns the OpenSSH name, or `nil` when OpenSSH does not define the key type. A single
-RSA key serves both PKCS#1 v1.5 and PSS signatures. SLH-DSA `s` parameter sets make small signatures slowly; `f`
-sets sign fast with larger signatures.
+`AsymmetricCryptography.allAlgorithms` lists every algorithm. Each conforms to `AsymmetricAlgorithm`, whose static
+`openSSHName` returns the OpenSSH name, or `nil` when OpenSSH does not define keys of the algorithm, and whose
+`canBeUsedForSSHAuth` is `true` for the algorithms OpenSSH accepts. A single RSA key serves both PKCS#1 v1.5 and PSS
+signatures. SLH-DSA `s` parameter sets make small signatures slowly; `f` sets sign fast with larger signatures.
 
 ML-DSA and SLH-DSA need OpenSSL 3.5 or later. SwiftSFTP compiles its pinned OpenSSL sources on every supported
-platform, so every algorithm is available on Apple platforms, Linux, and Android. `AsymmetricKeyType.isAvailable`
-reports availability at runtime.
+platform, so every algorithm is available on Apple platforms, Linux, and Android. The static `isAvailable` of each
+algorithm reports availability at runtime.
 
 ### Formats
 
@@ -422,21 +407,10 @@ Key generation, parsing, and encoding throw `AsymmetricCryptographyError`:
 | `incorrectPassphrase` | The passphrase does not decrypt the key. |
 | `unsupportedEncryption(_:)` | An OpenSSH key uses an unsupported cipher or KDF, or more than 1024 bcrypt rounds. |
 | `unsupportedAlgorithm(_:)` | The key's algorithm is not supported; carries its name, such as `X25519` or `ssh-dss`. |
-| `unsupportedPrivateKeyFormat(_:_:)` / `unsupportedPublicKeyFormat(_:_:)` | The key type has no encoding in that format. |
-| `keyTypeMismatch(expected:actual:)` | `derivePublicKey(from:)` received a key of another algorithm. |
+| `unsupportedPrivateKeyFormat(_:_:)` / `unsupportedPublicKeyFormat(_:_:)` | Keys of the algorithm have no encoding in that format. |
+| `algorithmMismatch(expected:actual:)` | `derivePublicKey(from:)` received a key of another algorithm. |
 | `invalidKeySize(_:)` | `RSA.generateKeyPair(bits:)` received a size outside 2048…16384. |
 | `openSSLFailure(_:)` | OpenSSL failed unexpectedly; carries its error queue. |
-
-The `Bool` checks never throw.
-
-### Deprecated API
-
-| Deprecated | Replacement |
-|------------|-------------|
-| `SwiftSFTP_Curve25519.generateKeyPairInOpenSSHFormat()` | `AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair()`, then `encode(format: .openSSH)` |
-| `SwiftSFTP_Curve25519.generatePublicKeyFromPrivateKey(openSSHFormat:)` | `PrivateKey(string:).publicKey.encode(format: .openSSH)` |
-| `OpenSSHKeyPair` | `AsymmetricKeyPair` |
-| `isValid_PrivateKey(password:)`, `isValid_RSA_PrivateKey(password:)`, … | The `passphrase:` variants |
 
 ### What these APIs do not check
 

@@ -1,6 +1,5 @@
 @testable import SwiftSFTP
 import Foundation
-import Logging
 
 /// Failures to inject into a transfer, shared by a client, every fork of it, and every file handle they open.
 ///
@@ -39,43 +38,55 @@ final class FaultInjectingClient: SFTPClientProtocol {
     }
 
     init(
-        openSocketIn: TCPLocation,
-        operationsTimeOut: TimeInterval?,
+        _ openSocketIn: TCPLocation,
         hostKeyAcceptance: HostKeyAcceptance,
         authentication: UserAuthentication,
         compressionPreference: (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]),
-        logger: Logger?,
-        trapOnDeInitWithoutClose: Bool
-    ) throws(SFTPClientInvalidConfig) {
-        base = try SFTPClient(
-            openSocketIn: openSocketIn,
-            operationsTimeOut: operationsTimeOut,
+        cipherPreference: (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]),
+        loginTimeOut: TimeInterval,
+        operationsTimeOut: TimeInterval?,
+        deinitErrorHandler: @escaping DeinitErrorHandler
+    ) async throws {
+        base = try await SFTPClient(
+            openSocketIn,
             hostKeyAcceptance: hostKeyAcceptance,
             authentication: authentication,
             compressionPreference: compressionPreference,
-            logger: logger,
-            trapOnDeInitWithoutClose: trapOnDeInitWithoutClose
+            cipherPreference: cipherPreference,
+            loginTimeOut: loginTimeOut,
+            operationsTimeOut: operationsTimeOut,
+            deinitErrorHandler: deinitErrorHandler
         )
         faults = InjectedFaults()
     }
 
-    static func getServerHostKey(
-        openSocketIn: TCPLocation,
-        timeOut: TimeInterval,
-        shortHandForm: Bool
-    ) async throws -> String {
-        try await SFTPClient.getServerHostKey(
-            openSocketIn: openSocketIn,
-            timeOut: timeOut,
-            shortHandForm: shortHandForm
+    static func preflightConfigurationCheck(
+        _ openSocketIn: TCPLocation,
+        hostKeyAcceptance: HostKeyAcceptance,
+        authentication: UserAuthentication
+    ) throws(SFTPClientInvalidConfig) {
+        try SFTPClient.preflightConfigurationCheck(
+            openSocketIn,
+            hostKeyAcceptance: hostKeyAcceptance,
+            authentication: authentication
         )
     }
 
-    // MARK: Connection
-
-    func login(timeOut: TimeInterval) async throws {
-        try await base.login(timeOut: timeOut)
+    static func getServerHostKey(
+        _ openSocketIn: TCPLocation,
+        timeOut: TimeInterval
+    ) async throws -> String {
+        try await SFTPClient.getServerHostKey(
+            openSocketIn,
+            timeOut: timeOut
+        )
     }
+
+    static func getServerPublicKey(_ location: TCPLocation, timeOut: TimeInterval) async throws -> PublicKey {
+        try await SFTPClient.getServerPublicKey(location, timeOut: timeOut)
+    }
+
+    // MARK: Connection
 
     func close() async throws {
         try await base.close()
@@ -85,9 +96,9 @@ final class FaultInjectingClient: SFTPClientProtocol {
         base.closed
     }
 
-    func fork(loggedIn: Bool) async throws -> FaultInjectingClient {
+    func fork() async throws -> FaultInjectingClient {
         try faults.beforeFork()
-        return try await FaultInjectingClient(wrapping: base.fork(loggedIn: loggedIn), faults: faults)
+        return try await FaultInjectingClient(wrapping: base.fork(), faults: faults)
     }
 
     // MARK: Session
@@ -120,8 +131,49 @@ final class FaultInjectingClient: SFTPClientProtocol {
         set { base.writeAhead = newValue }
     }
 
+    // MARK: Transfers
+
+    /// Runs the library's own transfer on this client, so every step goes through the faults.
+    func upload(
+        from localURL: URL,
+        to remotePath: String,
+        resume: Bool,
+        bufferSize: Int,
+        permissions: POSIXPermissions,
+        continuation: @escaping TransferProgress
+    ) async throws {
+        try await uploadInPlace(
+            from: localURL,
+            to: remotePath,
+            resume: resume,
+            bufferSize: bufferSize,
+            permissions: permissions,
+            continuation: continuation
+        )
+    }
+
+    func download(
+        from remotePath: String,
+        to localURL: URL,
+        resume: Bool,
+        bufferSize: Int,
+        continuation: @escaping TransferProgress
+    ) async throws {
+        try await downloadInPlace(
+            from: remotePath,
+            to: localURL,
+            resume: resume,
+            bufferSize: bufferSize,
+            continuation: continuation
+        )
+    }
+
     var compression: (clientToServer: CompressionAlgorithm, serverToClient: CompressionAlgorithm) {
         base.compression
+    }
+
+    var cipher: (clientToServer: CipherAlgorithm?, serverToClient: CipherAlgorithm?) {
+        base.cipher
     }
 
     func setKeepAlive(
@@ -138,8 +190,8 @@ final class FaultInjectingClient: SFTPClientProtocol {
         get async throws { try await base.currentWorkingDirectory }
     }
 
-    func contentsOfDirectory(path: String, recursive: Bool) async throws -> [FileMetadata] {
-        try await base.contentsOfDirectory(path: path, recursive: recursive)
+    func listDirectory(path: String, recursive: Bool) async throws -> [FileMetadata] {
+        try await base.listDirectory(path: path, recursive: recursive)
     }
 
     func statFile(path: String, followLink: Bool) async throws -> FileMetadata? {
@@ -170,7 +222,7 @@ final class FaultInjectingClient: SFTPClientProtocol {
 
     func setAttributes(
         path: String,
-        size: Int64?,
+        size: FileSize?,
         owner: (uid: Int, gid: Int)?,
         date: (modification: Date, access: Date)?,
         permissions: POSIXPermissions?
@@ -240,6 +292,10 @@ final class FaultInjectingFile: SFTPFileProtocol {
         set { base.offset = newValue }
     }
 
+    func read() async throws -> Data? {
+        try await base.read()
+    }
+
     func read(upTo: Int) async throws -> Data? {
         try await base.read(upTo: upTo)
     }
@@ -265,7 +321,7 @@ final class FaultInjectingFile: SFTPFileProtocol {
     }
 
     func set(
-        size: Int64?,
+        size: FileSize?,
         owner: (uid: Int, gid: Int)?,
         date: (modification: Date, access: Date)?,
         permissions: POSIXPermissions?

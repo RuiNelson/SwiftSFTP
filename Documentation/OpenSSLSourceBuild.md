@@ -29,6 +29,65 @@ can be slower than architecture-specific assembly, particularly for encryption a
 hashing. Previous transfer benchmarks were measured with the old binary builds and
 are not performance results for this configuration.
 
+## Algorithms that are left out
+
+Only what SwiftSFTP and libssh2 use is built, which takes about a sixth of the sources out of the build and about a
+tenth out of the binary. Left out: ARIA, Camellia, SEED, IDEA, RC2, RC5, MD2, MD4, MDC2, Whirlpool, SM2, SM3, SM4, OCB
+and SIV; TLS, DTLS, QUIC, SRP, PSK, SRTP, SCTP, OCSP, CMS, CT, TS, CMP, HTTP, compression, sockets and engines; the
+key derivation functions of Argon2, KBKDF, Kerberos, IKEv2, SNMP, SRTP, PVK, X9.42 and X9.63; and binary-field curves.
+Kept: AES, ChaCha20-Poly1305, SHA-1, SHA-2 and SHA-3, RSA, DSA, EC, X25519, Ed25519, Ed448, ML-KEM, ML-DSA, SLH-DSA,
+DH, scrypt and PBKDF2, and the legacy provider's 3DES, Blowfish, CAST, RC4, MD5 and RIPEMD-160, which the
+`LegacyAlgorithms` trait and old key files need. The list is `OPTIONS` in `Scripts/generate-openssl-sources.py`, with
+the reason for each group. To bring an algorithm back, remove its `no-` option and regenerate; `Configure` then adds
+its sources and, with assembly, its assembly.
+
+Whether a name is available can be checked with `EVP_CIPHER_fetch`, `EVP_MD_fetch` and `EVP_MAC_fetch` from a test in
+SwiftSFTP's own test target. Nothing in SwiftSFTP loads OpenSSL's legacy provider (`OSSL_PROVIDER_load`), so its
+ciphers (Blowfish, CAST, RC4, single DES) are fetchable only in an application that loads it.
+
+## Assembly (64-bit Arm and x86-64)
+
+On Apple platforms (macOS, iOS, tvOS, visionOS, Mac Catalyst and their simulators) and on Linux and Android, OpenSSL's
+own assembly is built instead of the portable C, for 64-bit Arm and for x86-64. The CPU's features are detected at run
+time (`crypto/armcap.c`, `crypto/x86_64cpuid.S`), and a CPU without AES, PMULL, SHA, AVX or the like runs the plain
+assembly or C code. Everything else keeps the portable C: Windows, watchOS arm64_32, 32-bit Arm and x86, the x32 ABI,
+and other architectures.
+
+SwiftPM cannot choose sources or defines by architecture, so the snapshot holds every variant and the preprocessor
+picks one:
+
+- `swiftsftp_asm.h` defines `SWIFTSFTP_OPENSSL_ARM64_ASM` and `SWIFTSFTP_OPENSSL_X86_64_ASM` for exactly the
+  destinations above, 1 or 0. The conditions are also in `configuration.h`, which leaves `OPENSSL_NO_ASM` undefined
+  there and defines it everywhere else.
+- Each `.S` file holds the Mach-O output of OpenSSL's perlasm and its ELF output, selected by `__APPLE__`, inside
+  `#if SWIFTSFTP_OPENSSL_<ARCHITECTURE>_ASM`. OpenSSL names the x86-64 files `.s`; the snapshot renames them `.S` so
+  that the preprocessor reads them. Both outputs come from `Configure` targets (`darwin64-arm64-cc` and
+  `linux-aarch64`, `darwin64-x86_64-cc` and `linux-x86_64`) that the generator runs. It stops if the assembly source
+  lists of the two object formats differ.
+- The macros that select the assembly (`OPENSSL_CPUID_OBJ`, `AES_ASM`, `SHA256_ASM`, `X25519_ASM` and the others) are
+  defined at the top of every C source under the condition of their architecture. A C source that not every variant
+  builds (`armcap.c` and `ecp_nistz256.c` with the assembly; `mem_clr.c`, `chacha_enc.c` and `keccak1600.c` without
+  it) is empty in the others.
+- The assembly obeys the symbol rules below. Its own symbols are hidden (`.private_extern` or `.hidden`), and the public
+  functions it defines (`OPENSSL_cleanse`, `CRYPTO_memcmp`, `AES_encrypt`, `RC4`, ...), like every reference to a
+  public function, get the `SwiftSFTP_OpenSSL_` linker names the C headers use.
+- Most x86-64 perlasm scripts run `$CC` to ask what its assembler supports, and write different code for the answer
+  (with or without AVX-512 and IFMA, as instructions or as `.byte` encodings). The snapshot must not depend on the
+  machine that generates it, so the generator runs `make` with a `CC` of its own (`FIXED_CC`) that always reports an
+  assembler with every feature, and `--check` gives the same result on macOS and on Linux. clang, the assembler
+  SwiftPM uses on every destination, supports all of it; the CPU's features are still checked at run time.
+- On Mach-O the generator writes the one common symbol (`OPENSSL_ia32cap_P`) as a zero-filled definition. Apple's
+  linker crashes in the partial link SwiftPM makes of a C target when an object with debug information holds a common
+  symbol and code.
+- SM2 P-256 assembly is left out of the 64-bit Arm variant, because SSH does not use it and `ECP_SM2P256_ASM` selects
+  it. SM3 and SM4 stay: the C code of the stitched AES-CBC-HMAC assembly refers to their symbols whatever the macros
+  say.
+
+To check a change, build and test on Apple Silicon, build with `swift build --arch x86_64` and run an executable of the
+result under Rosetta, and look at `nm -gU` of the built `libSwiftSFTP.dylib`: the only exports named after OpenSSL are
+`SwiftSFTP_OpenSSL_*`. Assembling every `.S` with `clang -target` for the four Mach-O and ELF targets finds mistakes in
+the flavours the host does not build. The ELF flavours are otherwise built only by Linux CI.
+
 Dynamic provider loading and automatic loading of a system OpenSSL configuration
 are disabled. Providers are built in; cryptographic operations do not depend on
 files or libraries installed outside the app. OpenSSL async contexts are disabled,

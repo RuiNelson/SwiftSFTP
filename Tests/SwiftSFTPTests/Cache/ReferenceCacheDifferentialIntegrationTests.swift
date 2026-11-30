@@ -122,7 +122,7 @@ struct ReferenceCacheDifferentialIntegrationTests {
                 return "\(link)/file\(index)"
 
             default:
-                return String(real(index).dropFirst(TS.testHome.count + 1))
+                return .init(real(index).dropFirst(TS.testHome.count + 1))
             }
         }
     }
@@ -168,7 +168,7 @@ struct ReferenceCacheDifferentialIntegrationTests {
         }
 
         func listed(_ client: SFTPClient) async -> [String: UInt64]? {
-            guard let entries = try? await client.contentsOfDirectory(path: paths.directory, recursive: false) else {
+            guard let entries = try? await client.listDirectory(path: paths.directory, recursive: false) else {
                 return nil
             }
             return Dictionary(entries.map { ($0.fileName, $0.attributes.fileSize) }) { first, _ in first }
@@ -221,7 +221,7 @@ struct ReferenceCacheDifferentialIntegrationTests {
             return "appended \(data.count) bytes to \(path)"
 
         default:
-            let size = Int64(generator.int(0 ... 12000))
+            let size = FileSize(generator.int(0 ... 12000))
             try? await client.setAttributes(path: path, size: size)
             return "set the size of \(path) to \(size)"
         }
@@ -393,7 +393,7 @@ struct ReferenceCacheDifferentialIntegrationTests {
                                     )
 
                                 default:
-                                    _ = try? await client.contentsOfDirectory(path: paths.directory, recursive: false)
+                                    _ = try? await client.listDirectory(path: paths.directory, recursive: false)
                                 }
                             }
                             return (index, isMoved, log)

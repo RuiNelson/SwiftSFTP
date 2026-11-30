@@ -14,7 +14,7 @@ public extension SFTPClient {
         }
     }
 
-    func contentsOfDirectory(path: String, recursive: Bool = false) async throws -> [FileMetadata] {
+    func listDirectory(path: String, recursive: Bool = false) async throws -> [FileMetadata] {
         try checkClosed()
 
         var sanitizedPath = path.sanitizePath
@@ -28,7 +28,7 @@ public extension SFTPClient {
             try await self.withSessionIOReportingChanges {
                 try self.checkClosed()
                 var entries: [FileMetadata] = []
-                try self.contentsOfDirectory(
+                try self.listDirectory(
                     sanitizedPath: sanitizedPath,
                     recursive: recursive,
                     openedDirectories: [],
@@ -130,7 +130,7 @@ public extension SFTPClient {
     ///
     /// - Parameter path: Remote path, absolute or relative to the working directory.
     /// - Returns: The canonical absolute path.
-    /// - Throws: ``AlreadyClosed``, ``NotLoggedIn``, or libssh2/SFTP errors, such as when the path cannot be resolved.
+    /// - Throws: libssh2/SFTP errors, such as when the path cannot be resolved.
     func realPath(path: String) async throws -> String {
         try await withSessionIOReportingChanges {
             try checkClosed()
@@ -196,7 +196,7 @@ private extension SFTPClient {
     ///
     /// - Parameter openedDirectories: The directories being listed above this one, by their bytes: names that differ
     /// only in Unicode normalization are different directories.
-    func contentsOfDirectory(
+    func listDirectory(
         sanitizedPath: String,
         recursive: Bool,
         openedDirectories: Set<[UInt8]>,
@@ -209,12 +209,8 @@ private extension SFTPClient {
 
         let handle = try openHandle(path: sanitizedPath, flags: .read, mode: [], openType: .directory)
         defer {
-            do {
-                try closeHandle(handle)
-            }
-            catch {
-                logger?.error("Failed to close directory handle for \(sanitizedPath): \(String(describing: error))")
-            }
+            // A directory handle that fails to close leaves nothing for the caller to act on.
+            try? closeHandle(handle)
         }
 
         var openedDirectories = openedDirectories
@@ -240,7 +236,7 @@ private extension SFTPClient {
             entries.append(metadata)
 
             if recursive, metadata.isDirectory {
-                try contentsOfDirectory(
+                try listDirectory(
                     sanitizedPath: metadata.fullPath,
                     recursive: true,
                     openedDirectories: openedDirectories,

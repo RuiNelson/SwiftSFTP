@@ -237,11 +237,20 @@ struct ReferenceCacheInvariantFuzzTests {
                 let source = await cache.normalize(path)
                 let target = await cache.normalize(destination)
 
-                // The bytes of everything at or under the source may now be answered under the destination.
-                for (key, bytes) in given where CachePath.isPath(key, atOrUnder: source) {
-                    let moved = CachePath.rebase(key, from: source, to: target)
-                    for (position, values) in bytes {
-                        given[moved, default: [:]][position, default: []].formUnion(values)
+                // The bytes of everything at or under the source move to the destination, as the cache moves them, and
+                // join what the destination already held, which the cache drops. Copying them instead would keep the
+                // source too: a destination inside the source then lands the copies under the source, so each such
+                // rename doubles what the model holds, and a few dozen of them exhaust memory.
+                if source != target {
+                    let moving = given.filter { CachePath.isPath($0.key, atOrUnder: source) }
+                    for key in moving.keys {
+                        given[key] = nil
+                    }
+                    for (key, bytes) in moving {
+                        let moved = CachePath.rebase(key, from: source, to: target)
+                        for (position, values) in bytes {
+                            given[moved, default: [:]][position, default: []].formUnion(values)
+                        }
                     }
                 }
                 await cache.didRename(from: path, to: destination)
@@ -262,8 +271,8 @@ struct ReferenceCacheInvariantFuzzTests {
                 calls.append("relieveMemoryPressure(critical: \(critical))")
 
             default:
-                await cache.close()
-                calls.append("close()")
+                await cache.removeAll()
+                calls.append("removeAll()")
             }
 
             let violations = await cache.invariantViolations()

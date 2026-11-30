@@ -22,88 +22,99 @@ final class OpenSSLKey {
 
 // MARK: - OpenSSL names
 
-extension AsymmetricKeyType {
-    /// The OpenSSL key management name for keys of this type.
-    var openSSLName: String {
+private typealias Algorithms = AsymmetricCryptography
+
+extension AsymmetricAlgorithm {
+    /// The OpenSSL key management name for keys of this algorithm, or `nil` for an algorithm defined outside SwiftSFTP.
+    static var openSSLName: String? {
         switch self {
-        case .ed25519: "ED25519"
-        case .ed448: "ED448"
-        case .ecdsaP256, .ecdsaP384, .ecdsaP521: "EC"
-        case .rsa: "RSA"
-        case .mlDSA44: "ML-DSA-44"
-        case .mlDSA65: "ML-DSA-65"
-        case .mlDSA87: "ML-DSA-87"
-        case .slhDSA_SHA2_128s: "SLH-DSA-SHA2-128s"
-        case .slhDSA_SHA2_128f: "SLH-DSA-SHA2-128f"
-        case .slhDSA_SHA2_192s: "SLH-DSA-SHA2-192s"
-        case .slhDSA_SHA2_192f: "SLH-DSA-SHA2-192f"
-        case .slhDSA_SHA2_256s: "SLH-DSA-SHA2-256s"
-        case .slhDSA_SHA2_256f: "SLH-DSA-SHA2-256f"
-        case .slhDSA_SHAKE_128s: "SLH-DSA-SHAKE-128s"
-        case .slhDSA_SHAKE_128f: "SLH-DSA-SHAKE-128f"
-        case .slhDSA_SHAKE_192s: "SLH-DSA-SHAKE-192s"
-        case .slhDSA_SHAKE_192f: "SLH-DSA-SHAKE-192f"
-        case .slhDSA_SHAKE_256s: "SLH-DSA-SHAKE-256s"
-        case .slhDSA_SHAKE_256f: "SLH-DSA-SHAKE-256f"
+        case is Algorithms.EdDSA.Ed25519.Type: "ED25519"
+        case is Algorithms.EdDSA.Ed448.Type: "ED448"
+        case is any ECDSAAlgorithm.Type: "EC"
+        case is Algorithms.RSA.Type: "RSA"
+        case is Algorithms.MLDSA.MLDSA44.Type: "ML-DSA-44"
+        case is Algorithms.MLDSA.MLDSA65.Type: "ML-DSA-65"
+        case is Algorithms.MLDSA.MLDSA87.Type: "ML-DSA-87"
+        case is Algorithms.SLHDSA.SHA2_128s.Type: "SLH-DSA-SHA2-128s"
+        case is Algorithms.SLHDSA.SHA2_128f.Type: "SLH-DSA-SHA2-128f"
+        case is Algorithms.SLHDSA.SHA2_192s.Type: "SLH-DSA-SHA2-192s"
+        case is Algorithms.SLHDSA.SHA2_192f.Type: "SLH-DSA-SHA2-192f"
+        case is Algorithms.SLHDSA.SHA2_256s.Type: "SLH-DSA-SHA2-256s"
+        case is Algorithms.SLHDSA.SHA2_256f.Type: "SLH-DSA-SHA2-256f"
+        case is Algorithms.SLHDSA.SHAKE_128s.Type: "SLH-DSA-SHAKE-128s"
+        case is Algorithms.SLHDSA.SHAKE_128f.Type: "SLH-DSA-SHAKE-128f"
+        case is Algorithms.SLHDSA.SHAKE_192s.Type: "SLH-DSA-SHAKE-192s"
+        case is Algorithms.SLHDSA.SHAKE_192f.Type: "SLH-DSA-SHAKE-192f"
+        case is Algorithms.SLHDSA.SHAKE_256s.Type: "SLH-DSA-SHAKE-256s"
+        case is Algorithms.SLHDSA.SHAKE_256f.Type: "SLH-DSA-SHAKE-256f"
+        default: nil
         }
+    }
+
+    /// ``openSSLName``, or ``AsymmetricCryptographyError/unsupportedAlgorithm(_:)`` for an algorithm defined outside
+    /// SwiftSFTP.
+    static func requireOpenSSLName() throws -> String {
+        guard let openSSLName else { throw AsymmetricCryptographyError.unsupportedAlgorithm(displayName) }
+        return openSSLName
     }
 }
 
-extension ECCurve {
-    /// The curve's OpenSSL group name.
-    var openSSLGroupName: String {
-        switch self {
-        case .p256: "P-256"
-        case .p384: "P-384"
-        case .p521: "P-521"
-        }
-    }
+extension AsymmetricCryptography.ECDSA.P256 {
+    static let openSSLGroupName = "P-256"
+}
 
+extension AsymmetricCryptography.ECDSA.P384 {
+    static let openSSLGroupName = "P-384"
+}
+
+extension AsymmetricCryptography.ECDSA.P521 {
+    static let openSSLGroupName = "P-521"
+}
+
+extension ECDSAAlgorithm {
     /// The curve's OpenSSL NID.
-    var nid: Int32 {
-        switch self {
-        case .p256: NID_X9_62_prime256v1
-        case .p384: NID_secp384r1
-        case .p521: NID_secp521r1
-        }
+    static var curveNID: Int32 {
+        EC_curve_nist2nid(openSSLGroupName)
     }
 }
 
 // MARK: - Generation
 
 extension OpenSSLKey {
-    /// Generates a new key of `type`; `rsaBits` sets the RSA modulus size and is ignored for other types.
+    /// Generates a new key of `algorithm`; `rsaBits` sets the RSA modulus size and is ignored for other algorithms.
     static func generate(
-        _ type: AsymmetricKeyType,
+        _ algorithm: any AsymmetricAlgorithm.Type,
         rsaBits: Int = AsymmetricCryptography.RSA.defaultBits
     ) throws -> OpenSSLKey {
-        guard let context = keyGenerationContext(for: type) else {
-            throw AsymmetricCryptographyError.unsupportedAlgorithm(type.openSSLName)
+        guard let context = keyGenerationContext(for: algorithm) else {
+            throw AsymmetricCryptographyError.unsupportedAlgorithm(algorithm.openSSLName ?? algorithm.displayName)
         }
         defer { EVP_PKEY_CTX_free(context) }
 
-        if let curve = type.ecCurve {
+        if let curve = algorithm as? any ECDSAAlgorithm.Type {
             try OpenSSLErrorQueue.check(EVP_PKEY_CTX_set_group_name(context, curve.openSSLGroupName))
         }
-        if type == .rsa {
+        if algorithm == AsymmetricCryptography.RSA.self {
             try OpenSSLErrorQueue.check(EVP_PKEY_CTX_set_rsa_keygen_bits(context, Int32(rsaBits)))
         }
 
         var key: OpaquePointer?
         guard EVP_PKEY_generate(context, &key) == 1, let key else { throw OpenSSLErrorQueue.failure() }
-        return OpenSSLKey(taking: key)
+        return .init(taking: key)
     }
 
-    /// Whether the linked OpenSSL implements key generation for `type`.
-    static func isAvailable(_ type: AsymmetricKeyType) -> Bool {
-        guard let context = keyGenerationContext(for: type) else { return false }
+    /// Whether the linked OpenSSL implements key generation for `algorithm`.
+    static func isAvailable(_ algorithm: any AsymmetricAlgorithm.Type) -> Bool {
+        guard let context = keyGenerationContext(for: algorithm) else { return false }
         EVP_PKEY_CTX_free(context)
         return true
     }
 
-    /// A key generation context for `type`, or `nil` when the linked OpenSSL lacks the algorithm; the caller owns it.
-    private static func keyGenerationContext(for type: AsymmetricKeyType) -> OpaquePointer? {
-        guard let context = EVP_PKEY_CTX_new_from_name(nil, type.openSSLName, nil) else {
+    /// A key generation context for `algorithm`, or `nil` when the linked OpenSSL lacks the algorithm; the caller owns
+    /// it.
+    private static func keyGenerationContext(for algorithm: any AsymmetricAlgorithm.Type) -> OpaquePointer? {
+        guard let name = algorithm.openSSLName else { return nil }
+        guard let context = EVP_PKEY_CTX_new_from_name(nil, name, nil) else {
             ERR_clear_error()
             return nil
         }
@@ -119,19 +130,23 @@ extension OpenSSLKey {
 // MARK: - Classification
 
 extension OpenSSLKey {
-    /// The supported key type of this key, or ``AsymmetricCryptographyError/unsupportedAlgorithm(_:)``.
-    func keyType() throws -> AsymmetricKeyType {
+    /// The supported algorithm of this key, or ``AsymmetricCryptographyError/unsupportedAlgorithm(_:)``.
+    func algorithm() throws -> any AsymmetricAlgorithm.Type {
         if EVP_PKEY_is_a(pointer, "EC") == 1 {
             let nid = curveNID()
-            if let curve = ECCurve.allCases.first(where: { $0.nid == nid }) {
-                return curve.keyType
+            if let algorithm = AsymmetricCryptography.allAlgorithms.first(where: {
+                ($0 as? any ECDSAAlgorithm.Type)?.curveNID == nid
+            }) {
+                return algorithm
             }
             throw AsymmetricCryptographyError.unsupportedAlgorithm("EC (\(curveName() ?? "unknown curve"))")
         }
-        if let type = AsymmetricKeyType.allCases.first(where: {
-            $0.ecCurve == nil && EVP_PKEY_is_a(pointer, $0.openSSLName) == 1
+        // EC keys returned above, so the ECDSA algorithms, which OpenSSL names "EC", match nothing here.
+        if let algorithm = AsymmetricCryptography.allAlgorithms.first(where: { algorithm in
+            guard let name = algorithm.openSSLName else { return false }
+            return EVP_PKEY_is_a(pointer, name) == 1
         }) {
-            return type
+            return algorithm
         }
         let name = EVP_PKEY_get0_type_name(pointer).map { String(cString: $0) } ?? "unknown"
         throw AsymmetricCryptographyError.unsupportedAlgorithm(name)
@@ -219,6 +234,6 @@ extension OpenSSLKey {
         guard EVP_PKEY_get_bn_param(pointer, name, &number) == 1, let number else {
             throw OpenSSLErrorQueue.failure()
         }
-        return BigNumber(taking: number)
+        return .init(taking: number)
     }
 }

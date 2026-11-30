@@ -23,12 +23,13 @@ struct RSAPrivateKeyComponents {
 extension OpenSSLKey {
     // MARK: EdDSA
 
-    /// Builds an EdDSA key of `type` from its raw private key bytes.
-    convenience init(rawPrivateKey: Data, type: AsymmetricKeyType) throws {
+    /// Builds an EdDSA key of `algorithm` from its raw private key bytes.
+    convenience init(rawPrivateKey: Data, algorithm: any AsymmetricAlgorithm.Type) throws {
+        let name = try algorithm.requireOpenSSLName()
         let key = rawPrivateKey.withUnsafeBytes { buffer in
             EVP_PKEY_new_raw_private_key_ex(
                 nil,
-                type.openSSLName,
+                name,
                 nil,
                 buffer.baseAddress?.assumingMemoryBound(to: UInt8.self),
                 buffer.count
@@ -38,12 +39,13 @@ extension OpenSSLKey {
         self.init(taking: key)
     }
 
-    /// Builds an EdDSA public key of `type` from its raw bytes.
-    convenience init(rawPublicKey: Data, type: AsymmetricKeyType) throws {
+    /// Builds an EdDSA public key of `algorithm` from its raw bytes.
+    convenience init(rawPublicKey: Data, algorithm: any AsymmetricAlgorithm.Type) throws {
+        let name = try algorithm.requireOpenSSLName()
         let key = rawPublicKey.withUnsafeBytes { buffer in
             EVP_PKEY_new_raw_public_key_ex(
                 nil,
-                type.openSSLName,
+                name,
                 nil,
                 buffer.baseAddress?.assumingMemoryBound(to: UInt8.self),
                 buffer.count
@@ -79,7 +81,7 @@ extension OpenSSLKey {
     // MARK: ECDSA
 
     /// Builds an ECDSA key over `curve` from its SEC 1 public point and, for a private key, its private scalar.
-    convenience init(curve: ECCurve, publicPoint: Data, privateScalar: Data? = nil) throws {
+    convenience init(curve: any ECDSAAlgorithm.Type, publicPoint: Data, privateScalar: Data? = nil) throws {
         let parameters = OpenSSLParameters()
         parameters.addUTF8String(OSSL_PKEY_PARAM_GROUP_NAME, curve.openSSLGroupName)
         parameters.addOctetString(OSSL_PKEY_PARAM_PUB_KEY, publicPoint)

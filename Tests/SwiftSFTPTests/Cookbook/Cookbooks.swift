@@ -24,16 +24,9 @@ struct Cookbook {
         //
         // A simple quick-start example to "sell" the library to users
 
-        // - Instantiate a SFTP client
-        
-        let myClient = try SFTPClient(
-            openSocketIn: .init(hostname: "localhost", port: 6922),
-            hostKeyAcceptance: .acceptAny, // configurable
-            authentication: .init(name: "bulbasaur", auth: .password("pass123")) // supports private keys
-        )
+        // - Instantiate a SFTP client: this connects and logs in
 
-        // - Call this to connect
-        try await myClient.login()
+        let myClient = try await SFTPClient("sftp://bulbasaur:pass123@localhost:6922")
 
         // - Check server banner
         let banner = try await myClient.banner
@@ -44,21 +37,26 @@ struct Cookbook {
         print(home)
 
         // - List a directory
-        let contents = try await myClient.contentsOfDirectory(path: "./Fixtures")
+        let contents = try await myClient.listDirectory(path: "./Fixtures")
 
         // - Open a file handle
-        let largestFile = contents.bySize.last!
+        let largestFile = try #require(contents.bySize.last)
         let myFileHandle = try await myClient.openFile([.read], path: largestFile.fullPath)
 
         let firstBytes = try await myFileHandle.read(upTo: 1024)
         myFileHandle.offset = 2048
         // ...
+
+        // Optional: a released handle closes itself. Close it when the outcome matters, such as before a rename.
         try await myFileHandle.close()
 
         // - Upload a file
         let localFile = URL(filePath: "myfile.zip")
-        try await myClient.upload(from: localFile, to: "/home/bulbasaur/myfolder/myfile.zip")
-            { doneBytes, totalBytes, lastBlockBytes, lastBlockTime in
+        try await myClient
+            .upload(
+                from: localFile,
+                to: "/home/bulbasaur/myfolder/myfile.zip"
+            ) { doneBytes, totalBytes, lastBlockBytes, lastBlockTime in
                 // return true/false if you want to continue/terminate the upload
 
                 let progress = ((Double(doneBytes) / Double(totalBytes)) * 100).rounded()
@@ -68,13 +66,13 @@ struct Cookbook {
 
                 return true
             }
-        
+
         // - Deletes a file or directory with everything in it (less radical methods available)
         try await myClient.delete(path: "myfolder")
 
-        // - Close
+        // - Close (optional: a released client closes itself, without waiting for the server)
         try await myClient.close()
-        
+
         #expect(firstBytes?.count == 1024)
     }
 }

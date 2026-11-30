@@ -20,6 +20,7 @@ final class StallingProxy: @unchecked Sendable {
     private var _relayedToServer = 0
     private var _stallAfterBytes: Int
     private var _uploadsStalled = false
+    private var _clientConnectionsEnded = 0
 
     /// Starts listening on an ephemeral loopback port.
     ///
@@ -103,6 +104,13 @@ final class StallingProxy: @unchecked Sendable {
         return _relayedToServer
     }
 
+    /// How many client connections the client ended, by closing or shutting down its socket.
+    var clientConnectionsEnded: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return _clientConnectionsEnded
+    }
+
     /// Whether the server-to-client direction has spent its byte budget and gone silent.
     ///
     /// A transfer that merely stops reporting progress has not proved this: on a loaded machine the relay can pause for
@@ -121,7 +129,7 @@ final class StallingProxy: @unchecked Sendable {
     /// Lets the relayed data flow again, as if the server had finally answered the pending requests.
     func resume() {
         lock.lock()
-        _stallAfterBytes = Int.max
+        _stallAfterBytes = .max
         lock.unlock()
     }
 
@@ -355,6 +363,12 @@ private extension StallingProxy {
 
             let received = buffer.withUnsafeMutableBytes { Self.receive(from: source, into: $0) }
             guard received > 0 else {
+                // The client-to-server direction reads from the client: an end of stream there is the client's doing.
+                if !stalling, running {
+                    lock.lock()
+                    _clientConnectionsEnded += 1
+                    lock.unlock()
+                }
                 return
             }
 
@@ -430,23 +444,22 @@ func withStalledConnection(
                 stallAfterBytes: stallAfterBytes,
                 receiveBufferSize: receiveBufferSize
             )
-            let client = try SFTPClient(
-                openSocketIn: TCPLocation(hostname: "127.0.0.1", port: proxy.port),
-                operationsTimeOut: operationsTimeOut,
-                hostKeyAcceptance: .acceptAny,
-                authentication: UserAuthentication(name: TS.testUser, auth: .password(TS.password)),
-                logger: nil
-            )
-            if let gracePeriod {
-                client.teardownGracePeriod = gracePeriod
-            }
+            let client: SFTPClient
             do {
-                try await client.login(timeOut: 15)
+                client = try await SFTPClient(
+                    TCPLocation(hostname: "127.0.0.1", port: proxy.port),
+                    hostKeyAcceptance: .acceptAny,
+                    authentication: UserAuthentication(name: TS.testUser, auth: .password(TS.password)),
+                    loginTimeOut: 15,
+                    operationsTimeOut: operationsTimeOut
+                )
             }
             catch {
                 proxy.stop()
-                try? await client.close()
                 throw error
+            }
+            if let gracePeriod {
+                client.teardownGracePeriod = gracePeriod
             }
             return (proxy, client)
         }

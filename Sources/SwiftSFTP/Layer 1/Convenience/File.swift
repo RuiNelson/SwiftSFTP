@@ -1,24 +1,13 @@
 import Foundation
 
-extension SFTPFileProtocol {
-    /// Reads up to 32 KiB from the current file position.
-    ///
-    /// A convenience wrapper around ``read(upTo:)`` with a default chunk size of 32 KiB. Returns `nil` at EOF or when
-    /// the file position is past the end.
-    ///
-    /// - Returns: Up to 32 KiB of data, or `nil` at EOF.
-    /// - Throws: ``AlreadyClosed`` or libssh2/SFTP errors.
-    func read() async throws -> Data? {
-        try await read(upTo: 32 * 1024)
-    }
-
+public extension SFTPFileProtocol {
     /// Reads the entire remaining contents from the current file position to EOF.
     ///
     /// Reads in chunks of up to 2 MiB until EOF, large enough for any ``SFTPClientProtocol/readAhead``. If the file
     /// position is already at or past EOF, returns `nil`.
     ///
     /// - Returns: All remaining data, or `nil` if there is nothing left to read.
-    /// - Throws: ``AlreadyClosed`` or libssh2/SFTP errors.
+    /// - Throws: libssh2/SFTP errors.
     func readAll() async throws -> Data? {
         var buffer = Data()
         // A read keeps up to four times its size in flight, so 2 MiB reaches the 8 MiB most libssh2 allows.
@@ -36,8 +25,8 @@ extension SFTPFileProtocol {
     /// byte.
     ///
     /// - Parameter newSize: Desired file size in bytes.
-    /// - Throws: ``AlreadyClosed`` or libssh2/SFTP errors.
-    func truncate(toSize newSize: UInt64) async throws {
+    /// - Throws: libssh2/SFTP errors.
+    func truncate(toSize newSize: FileSize) async throws {
         if offset > newSize {
             offset = newSize
         }
@@ -48,8 +37,8 @@ extension SFTPFileProtocol {
         try await set(new)
     }
 
-    public func set(
-        size: Int64? = nil,
+    func set(
+        size: FileSize? = nil,
         owner: (uid: Int, gid: Int)? = nil,
         date: (modification: Date, access: Date)? = nil,
         permissions: POSIXPermissions? = nil
@@ -58,8 +47,8 @@ extension SFTPFileProtocol {
             return
         }
 
-        if let size, size >= 0, offset > UInt64(size) {
-            offset = UInt64(size)
+        if let size, offset > size {
+            offset = size
         }
 
         var attrs = FileAttributes()
@@ -73,15 +62,15 @@ extension SFTPFileProtocol {
 
 extension FileAttributes {
     mutating func apply(
-        size: Int64?,
+        size: FileSize?,
         owner: (uid: Int, gid: Int)?,
         date: (modification: Date, access: Date)?,
         permissions: POSIXPermissions?
     ) -> Bool {
         var changed = false
 
-        if let size, size >= 0 {
-            fileSize = UInt64(size)
+        if let size {
+            fileSize = size
             flags.insert(.size)
             changed = true
         }

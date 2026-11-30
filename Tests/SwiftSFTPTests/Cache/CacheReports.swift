@@ -37,13 +37,13 @@ struct CacheReportTests {
 
             // A stat and a listing missed, then answered, and a listing the server fails.
             let metadata = try #require(try await client.stat(path: file, followLink: true))
-            _ = try await client.contentsOfDirectory(path: directory, recursive: false)
+            _ = try await client.listDirectory(path: directory, recursive: false)
             await cache.answerStat(.doesNotExist, path: file)
             _ = try await client.stat(path: file, followLink: true)
             await cache.answerListing([], path: directory)
-            _ = try await client.contentsOfDirectory(path: directory, recursive: false)
+            _ = try await client.listDirectory(path: directory, recursive: false)
             await #expect(throws: (any Error).self) {
-                _ = try await client.contentsOfDirectory(path: "\(directory)/missing", recursive: false)
+                _ = try await client.listDirectory(path: "\(directory)/missing", recursive: false)
             }
             await cache.answerStat(.exists(metadata), path: file)
 
@@ -98,7 +98,7 @@ struct CacheReportTests {
         try await withClient { client in
             let cache = RecordingCache()
             client.attachCache(cache)
-            let fork = try await client.fork(loggedIn: true)
+            let fork = try await client.fork()
 
             let handle = try await client.openFile([.create, .write, .read], path: first, permissions: .serverDefault)
             try await handle.write(Self.payload.prefix(100))
@@ -176,7 +176,7 @@ struct CacheReportTests {
         try await withClient { client in
             let cache = RecordingCache()
             client.attachCache(cache)
-            let fork = try await client.fork(loggedIn: true)
+            let fork = try await client.fork()
 
             let handle = try await client.openFile([.create, .write], path: path, permissions: .serverDefault)
             try await handle.write(Self.payload.prefix(10))
@@ -244,7 +244,7 @@ struct CacheReportTests {
             try await makeRemoteFile(client, path: path, contents: Self.payload.prefix(100))
             let cache = RecordingCache()
             client.attachCache(cache)
-            let fork = try await client.fork(loggedIn: true)
+            let fork = try await client.fork()
             let handle = try await client.openFile([.read, .write], path: path, permissions: [])
 
             // A stat of the open file, still on its way to the cache while a fork changes the file's attributes.
@@ -291,12 +291,14 @@ struct CacheReportTests {
         }
     }
 
-    @Test("closing a written file after its client closed invalidates it, since the final stat cannot be made")
+    @Test(
+        "closing a written file after its client closed succeeds and invalidates it, since the final stat cannot be made"
+    )
     func closeAfterClientClosed() async throws {
         let path = uniqueRemotePath("cache-close-after-client")
 
         try await withClient { client in
-            let writer = try await client.fork(loggedIn: true)
+            let writer = try await client.fork()
             let cache = RecordingCache()
             writer.attachCache(cache)
 
@@ -304,12 +306,13 @@ struct CacheReportTests {
             try await handle.write(Self.payload.prefix(100))
             try await writer.close()
             await cache.reset()
+            // The client's close released the handle: closing it afterwards is not an error.
             let closed = await Result { try await handle.close() }
 
             try await client.delete(path: path)
 
-            if case .success = closed {
-                Issue.record("closing a file of a closed client succeeded")
+            if case let .failure(error) = closed {
+                Issue.record("closing a file of a closed client threw \(error)")
             }
             #expect(handle.closed)
             #expect(await cache.events == [.invalidate(path: path)])

@@ -38,8 +38,8 @@ struct KeyParsingRegressionTests {
         let line = "ecdsa-sha2-nistp256 \(writer.data.base64EncodedString())"
 
         #expect(throws: AsymmetricCryptographyError.invalidKeyData) { try PublicKey(string: line) }
-        #expect(!line.isValid_PublicKey)
-        #expect(!line.isValid_ShortHandHostKey)
+        #expect(PublicKey(line) == nil)
+        #expect(!"127.0.0.1 \(line)".isValid_HostKey)
     }
 
     @Test("an RSA modulus encoded as a negative mpint is rejected")
@@ -53,29 +53,32 @@ struct KeyParsingRegressionTests {
         let line = "ssh-rsa \(writer.data.base64EncodedString())"
 
         #expect(throws: AsymmetricCryptographyError.invalidKeyData) { try PublicKey(string: line) }
-        #expect(!line.isValid_ShortHandHostKey)
+        #expect(!"127.0.0.1 \(line)".isValid_HostKey)
     }
 
     @Test("RSA keys under 1024 bits are valid keys but not valid for SSH")
     func smallRSAKey() throws {
-        let key = try PrivateKey(key: OpenSSLKey.generate(.rsa, rsaBits: 768), type: .rsa)
+        typealias RSA = AsymmetricCryptography.RSA
+        let key = try PrivateKey(key: OpenSSLKey.generate(RSA.self, rsaBits: 768), algorithm: RSA.self)
         let publicLine = try key.publicKey.encode(format: .openSSH)
         let privatePEM = try key.encode(format: .pkcs8)
 
-        #expect(publicLine.isValid_RSA_PublicKey)
-        #expect(!publicLine.isValidForSSH_PublicKey)
-        #expect(!publicLine.isValid_ShortHandHostKey)
-        #expect(privatePEM.isValid_RSA_PrivateKey)
-        #expect(!privatePEM.isValidForSSH_PrivateKey())
+        #expect(try isSameAlgorithm(PublicKey(string: publicLine).algorithm, RSA.self))
+        #expect(try !PublicKey(string: publicLine).validForSSHAuth)
+        #expect(!"127.0.0.1 \(publicLine)".isValid_HostKey)
+        #expect(try isSameAlgorithm(PrivateKey(string: privatePEM).algorithm, RSA.self))
+        #expect(try !PrivateKey(string: privatePEM).validForSSHAuth)
+        #expect(!key.validForSSHAuth)
         #expect(SSHUserKeyAlgorithm.detect(from: privatePEM) == nil)
-        #expect(!PrivateKeyString(representation: privatePEM).isValidForSSH)
-        #expect(PrivateKeyString(representation: privatePEM).valid)
+        #expect(SSHUserKeyAlgorithm(privateKey: key) == nil)
     }
 
     @Test("a 512-bit RSA host key is rejected even with a large public exponent")
     func tinyRSAHostKey() throws {
-        let key = try PrivateKey(key: OpenSSLKey.generate(.rsa, rsaBits: 512), type: .rsa)
-        #expect(try !key.publicKey.encode(format: .openSSH).isValid_ShortHandHostKey)
+        typealias RSA = AsymmetricCryptography.RSA
+        let key = try PrivateKey(key: OpenSSLKey.generate(RSA.self, rsaBits: 512), algorithm: RSA.self)
+        let hostKey = try key.publicKey.encode(format: .openSSH)
+        #expect(!"127.0.0.1 \(hostKey)".isValid_HostKey)
     }
 
     // MARK: - Private keys
@@ -171,7 +174,6 @@ struct KeyParsingRegressionTests {
         )) {
             try PrivateKey(string: overLimit, passphrase: passphrase)
         }
-        #expect(!overLimit.isValid_PrivateKey(passphrase: passphrase))
         #expect(SSHUserKeyAlgorithm.detect(from: overLimit, passphrase: passphrase) == nil)
         // Without a passphrase nothing is derived, so the missing passphrase is what gets reported.
         #expect(throws: AsymmetricCryptographyError.passphraseRequired) { try PrivateKey(string: overLimit) }
@@ -211,14 +213,13 @@ struct KeyParsingRegressionTests {
 
     @Test("ssh-dss host keys are validated, including the public value's subgroup")
     func dsaHostKey() {
-        #expect(Self.dsaHostKey.isValid_ShortHandHostKey)
         #expect("127.0.0.1 \(Self.dsaHostKey) comment".isValid_HostKey)
 
         // The same key with the public value incremented, which takes it out of the order-q subgroup.
         let tampered = String(Self.dsaHostKey.dropLast(2)) + "Q="
-        #expect(!tampered.isValid_ShortHandHostKey)
+        #expect(!"127.0.0.1 \(tampered)".isValid_HostKey)
 
-        // DSA is not an AsymmetricKeyType.
+        // DSA is not an AsymmetricAlgorithm.
         #expect(throws: AsymmetricCryptographyError.unsupportedAlgorithm("ssh-dss")) {
             try PublicKey(string: Self.dsaHostKey)
         }

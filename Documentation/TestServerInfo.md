@@ -4,14 +4,15 @@ Docker-based SSH/SFTP server for SwiftSFTP integration tests. Source lives in `T
 
 ## Quick start
 
-From the repository root:
+The test key pairs (`TestServer/KeyPairs/`) and binary fixtures (`TestServer/Fixtures/`) are committed to the
+repository, so a fresh checkout is ready to go. From the repository root:
 
 ```bash
-./Scripts/generate-test-keys-and-fixtures.sh
 ./Scripts/test-server-up.sh
 ```
 
-Stop and remove the container (image is kept):
+This builds the image (copying the committed keys and fixtures into it) and starts the container, replacing any
+existing one. Stop and remove the container (image is kept):
 
 ```bash
 ./Scripts/test-server-down.sh
@@ -21,9 +22,9 @@ Connect to `localhost` port **6922** (mapped to port 22 inside the container).
 
 ## Prerequisites
 
-- `openssh` (`ssh-keygen`) and `openssl` on the host (for key generation)
-- `python3` on the host (for binary fixtures)
 - Docker (for the test server)
+- Only to regenerate keys and fixtures: `openssh` (`ssh-keygen`), a real OpenSSL (not macOS's LibreSSL; set
+  `OPENSSL_FOR_FIXTURES` if it is not found), and `python3` on the host
 
 ## Users and authentication
 
@@ -44,12 +45,14 @@ All users share the password **`pass123`**.
 
 ### On the host (recommended for tests)
 
-Run `./Scripts/generate-test-keys-and-fixtures.sh` from the repo root. Keys and fixtures are written under:
+Tests read keys and fixtures from the committed files under:
 
 - `TestServer/KeyPairs/`
 - `TestServer/Fixtures/`
 
-These paths are local to your checkout. Regenerating keys replaces all files in those directories.
+`./Scripts/generate-test-keys-and-fixtures.sh` (run from the repository root) regenerates them. It deletes and
+replaces every file in both directories with new random keys, so it changes the committed key pairs. Run it only when
+you mean to replace them, then rebuild the server with `./Scripts/test-server-up.sh` so its `authorized_keys` match.
 
 ### Inside the running container
 
@@ -126,7 +129,7 @@ TestServer/KeyPairs/p521-public-pem-clear
 
 ## Binary fixtures
 
-Generated under `TestServer/Fixtures/`:
+Committed under `TestServer/Fixtures/` (their content is deterministic, so regenerating them gives the same bytes):
 
 | File | Content | Size |
 | ---- | ------- | ---- |
@@ -135,7 +138,9 @@ Generated under `TestServer/Fixtures/`:
 | `TINY.bin` | single byte `0x00` | 1 byte |
 | `NO_DATA.bin` | empty file | 0 bytes |
 
-Like `KeyPairs/`, fixtures are available on the host after generation and on the server at `/home/bulbasaur/Fixtures/`.
+Like `KeyPairs/`, fixtures are available on the host and on the server at `/home/bulbasaur/Fixtures/`. On the server,
+`TINY.bin` also carries the extended attribute `user.swiftsftp=hello` for the shell agent `stat` tests. The entrypoint
+sets it at each container start, because image layers do not keep extended attributes.
 
 ## Server layout (selected homes)
 
@@ -169,15 +174,23 @@ Like `KeyPairs/`, fixtures are available on the host after generation and on the
 | Container port | `22` |
 | Base image | `debian:testing` |
 
-Host keys are generated automatically when the container starts (`ssh-keygen -A` in the entrypoint). SSH displays a MOTD on interactive shell login (`/etc/motd`); pure SFTP sessions typically do not show it.
+Host keys are generated automatically when the container starts (`ssh-keygen -A` in the entrypoint), so they change
+whenever the container is recreated. SSH displays a MOTD on interactive shell login (`/etc/motd`); pure SFTP sessions
+typically do not show it.
+
+`TestServer/sshd_config` relaxes two OpenSSH defaults for the integration suite, which opens many connections and
+makes deliberate failed logins: `PerSourcePenalties no` and `MaxStartups 512`. Without them, connections are refused
+partway through a run, and the refusal looks like a client bug ("key exchange failure").
 
 ## Related scripts and files
 
 | Path | Role |
 | ---- | ---- |
-| `Scripts/generate-test-keys-and-fixtures.sh` | Generate `KeyPairs/` and `Fixtures/` |
+| `Scripts/generate-test-keys-and-fixtures.sh` | Regenerate the committed `KeyPairs/` and `Fixtures/` |
 | `Scripts/test-server-up.sh` | Build image and start container |
 | `Scripts/test-server-down.sh` | Stop and remove container |
 | `TestServer/Dockerfile` | Server image |
 | `TestServer/setup-test-server.sh` | Users, keys, home layouts (run at image build) |
+| `TestServer/docker-entrypoint.sh` | Host keys, extended attribute, then `sshd` (run at container start) |
+| `TestServer/sshd_config` | Server configuration |
 | `TestServer/motd` | MOTD text |

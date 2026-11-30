@@ -1,17 +1,41 @@
 import Foundation
-import Logging
 
 // MARK: SFTPClientProtocol + Static
 
 public extension SFTPClient {
     static func getServerHostKey(
-        openSocketIn: TCPLocation,
-        timeOut: TimeInterval = 10.0,
-        shortHandForm: Bool = true
+        _ openSocketIn: TCPLocation,
+        timeOut: TimeInterval = 10.0
     ) async throws -> String {
-        guard timeOut > 0, timeOut.isFinite else {
-            throw SFTPClientInvalidConfig.invalidTimeOutValue
+        let hostKey = try withHandshake(openSocketIn, timeOut: timeOut) { session in
+            try SessionHostKeyString(session: session)
         }
+        return "\(openSocketIn.knownHostsFormat) \(hostKey)"
+    }
+
+    static func getServerPublicKey(
+        _ location: TCPLocation,
+        timeOut: TimeInterval = 10.0
+    ) async throws -> PublicKey {
+        let blob = try withHandshake(location, timeOut: timeOut) { session in
+            guard let hostKey = SessionHostKey(session: session) else {
+                throw LibSSH2Error.nullPointer(function: "SessionHostKey")
+            }
+            return hostKey.key
+        }
+        return try PublicKey(importing: OpenSSHKeyCodec.decodePublicKey(blob: blob))
+    }
+}
+
+extension SFTPClient {
+    /// Connects to `location`, completes the SSH handshake under `timeOut`, passes the session to `body`, and
+    /// disconnects, without authenticating.
+    private static func withHandshake<T>(
+        _ location: TCPLocation,
+        timeOut: TimeInterval,
+        _ body: (LibSSH2Session) throws -> T
+    ) throws -> T {
+        timeOut.requireValidTimeout("timeOut")
 
         try SSHInit()
         defer { SSHExit() }
@@ -25,165 +49,24 @@ public extension SFTPClient {
 
         let socket = try SessionHandshakeTCP(
             session: session,
-            host: openSocketIn.trimmedHostname,
-            port: openSocketIn.port
+            host: location.trimmedHostname,
+            port: location.port,
+            noDelay: location.noDelay
         )
 
         // Defers run in reverse order: disconnect must happen while the socket is still open.
         defer { try? CloseSocket(socket) }
         defer { try? SessionDisconnect(session: session, description: "Goodbye") }
 
-        let shortHand = try SessionHostKeyString(session: session)
-
-        if shortHandForm {
-            return shortHand
-        }
-        else {
-            return "\(openSocketIn.knownHostsHost) \(shortHand)"
-        }
-    }
-
-    /// Creates, connects, authenticates, and initializes an SFTP client in one async operation.
-    ///
-    /// Use this convenience when callers need a fully logged-in, `Sendable` client without performing the separate
-    /// initializer and ``login(timeOut:)`` steps. `operationsTimeOut` applies after login; `loginTimeOut` covers
-    /// connection, authentication, and SFTP initialization.
-    ///
-    /// Compression lists preserve preference order and remove duplicates. An empty list means `[.none]`; `.none` is
-    /// appended when absent to allow an uncompressed fallback. If the preferences cannot be configured, the client
-    /// continues without compression in both directions. Check both members of ``compression`` after login when
-    /// compression is required.
-    ///
-    /// - Parameters:
-    ///   - openSocketIn: Hostname and port for the SSH server.
-    ///   - operationsTimeOut: Timeout for ordinary blocking libssh2 operations. Pass `nil` or `.infinity` for no
-    /// blocking timeout (libssh2 default).
-    ///   - loginTimeOut: Positive finite timeout for login, handshake, authentication, and SFTP initialization.
-    ///   - hostKeyAcceptance: Host-key policy to apply during the SSH handshake.
-    ///   - authentication: Username and authentication material.
-    ///   - compressionPreference: Ordered compression preferences for each direction. `clientToServer` applies to data
-    /// sent to the server; `serverToClient` applies to data received from it.
-    ///   - logger: Optional logger used for close/deinit diagnostics.
-    ///   - trapOnDeInitWithoutClose: When `true`, trap if the returned client is deallocated before ``close()``.
-    /// - Returns: A connected and authenticated SFTP client.
-    /// - Throws: ``SFTPClientInvalidConfig`` for invalid configuration, or libssh2/socket/authentication errors from
-    /// login.
-    static func initAndLogin(
-        openSocketIn: TCPLocation,
-        operationsTimeOut: TimeInterval? = 10.0,
-        loginTimeOut: TimeInterval = 10.0,
-        hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
-        authentication: UserAuthentication,
-        compressionPreference: (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = (
-            [],
-            []
-        ),
-        logger: Logger? = nil,
-        trapOnDeInitWithoutClose: Bool = true
-    ) async throws -> Self {
-        let instance = try Self(
-            openSocketIn: openSocketIn,
-            operationsTimeOut: operationsTimeOut,
-            hostKeyAcceptance: hostKeyAcceptance,
-            authentication: authentication,
-            compressionPreference: compressionPreference,
-            logger: logger,
-            trapOnDeInitWithoutClose: trapOnDeInitWithoutClose
-        )
-
-        do {
-            try await instance.login(timeOut: loginTimeOut)
-        }
-        catch {
-            // Nobody else can close the never-returned instance; avoid leaking the session and tripping the
-            // deinit-without-close trap.
-            try? await instance.close()
-            throw error
-        }
-
-        return instance
+        return try body(session)
     }
 }
 
 // MARK: SFTPClientProtocol + Connection
 
 public extension SFTPClient {
-    func login(timeOut: TimeInterval = 10.0) async throws {
-        guard timeOut > 0, timeOut.isFinite else {
-            throw SFTPClientInvalidConfig.invalidTimeOutValue
-        }
-
-        try checkClosed()
-
-        let alreadyLoggedIn = internalStateQueue.sync {
-            guard _sftp == nil else {
-                return true
-            }
-
-            loginTimeOut = timeOut
-            return false
-        }
-        guard !alreadyLoggedIn else {
-            logger?.warning("Trying to login to SFTPClient that was already logged in")
-            return
-        }
-
-        // Restore whatever is configured now, which includes a `timeout` the caller set before logging in.
-        let oldTimeout = SessionGetTimeout(session: session)
-        SessionSetTimeout(session: session, timeOut: timeOut)
-        defer {
-            SessionSetTimeout(session: session, timeoutMilliseconds: oldTimeout)
-        }
-
-        let socket = try SessionHandshakeTCP(
-            session: session,
-            host: tcpLocation.trimmedHostname,
-            port: tcpLocation.port
-        )
-        internalStateQueue.sync {
-            self._socket = socket
-        }
-
-        try verifyHostKey()
-
-        try authenticate()
-
-        let sftp = try SFTPInit(session: session)
-
-        internalStateQueue.sync {
-            self._sftp = sftp
-        }
-    }
-
     func close() async throws {
-        let resources: TeardownResources? = internalStateQueue.sync {
-            guard _closed == false else {
-                logger?.warning("Trying to close SFTPClient that was already closed")
-                return nil
-            }
-
-            _closed = true
-            _keepAliveGeneration &+= 1
-
-            let resources = TeardownResources(
-                sftp: _sftp,
-                knownHosts: _knownHosts,
-                socket: _socket,
-                keepAliveTask: _keepAliveTask,
-                abandonedHandles: _abandonedHandles
-            )
-
-            _sftp = nil
-            _knownHosts = nil
-            _socket = nil
-            _keepAliveTask = nil
-            _abandonedHandles = []
-            _cache = nil
-
-            return resources
-        }
-
-        guard let resources else {
+        guard let resources = takeTeardownResources() else {
             return
         }
 
@@ -200,7 +83,7 @@ public extension SFTPClient {
             Never
         >) in
             DispatchQueue.global().async {
-                continuation.resume(returning: Result { try self.teardown(box.value) })
+                continuation.resume(returning: Result { try self.teardown(box.value, politely: true) })
             }
         }
 
@@ -215,43 +98,158 @@ public extension SFTPClient {
         }
     }
 
-    func fork(loggedIn: Bool = true) async throws -> Self {
+    func fork() async throws -> Self {
         try checkClosed()
 
-        let (loginTimeOut, cache) = internalStateQueue.sync {
-            (self.loginTimeOut, _cache)
+        let (cache, sharedCache) = internalStateQueue.sync {
+            (_cache, _sharedCache)
         }
         let instance = try Self(
-            openSocketIn: tcpLocation,
-            operationsTimeOut: operationsTimeOut,
+            unconnectedTo: tcpLocation,
             hostKeyAcceptance: hostKeyAcceptance,
             authentication: authentication,
             compressionPreference: compressionPreference,
-            logger: logger,
-            trapOnDeInitWithoutClose: trapOnDeInitWithoutClose
+            cipherPreference: cipherPreference,
+            loginTimeOut: loginTimeOut,
+            operationsTimeOut: operationsTimeOut,
+            deinitErrorHandler: deinitErrorHandler
         )
 
         instance.internalStateQueue.sync {
-            instance.loginTimeOut = loginTimeOut
             instance._teardownGracePeriod = teardownGracePeriod
             instance._readAhead = readAhead
             instance._writeAhead = writeAhead
             instance._cache = cache
+            instance._sharedCache = sharedCache
         }
 
-        guard loggedIn else {
-            return instance
+        try await instance.loginOrClose()
+        return instance
+    }
+}
+
+// MARK: Initialization support
+
+extension SFTPClient {
+    /// Throws ``SFTPClientInvalidConfig/invalidPrivateKey(_:)`` unless SSH user authentication supports `key`.
+    private static func checkUsableForSSH(_ key: PrivateKey) throws(SFTPClientInvalidConfig) {
+        guard SSHUserKeyAlgorithm(privateKey: key) != nil else {
+            throw SFTPClientInvalidConfig.invalidPrivateKey(
+                AsymmetricCryptographyError.unsupportedAlgorithm(key.algorithm.displayName)
+            )
+        }
+    }
+
+    /// Validates the static configuration and creates a libssh2 session with the host keys to accept.
+    ///
+    /// On success the caller owns the session, the known-hosts collection, and one `SSHInit`, and must release them
+    /// with ``SessionFree(session:)``, ``KnownHostFree(hosts:)``, and `SSHExit()`. On failure nothing is left to
+    /// release.
+    static func prepareSession(
+        openSocketIn: TCPLocation,
+        hostKeyAcceptance: HostKeyAcceptance,
+        authentication: UserAuthentication
+    ) throws(SFTPClientInvalidConfig) -> (session: LibSSH2Session, knownHosts: LibSSH2KnownHosts?) {
+        guard openSocketIn.hostnameCheckup != .invalid else {
+            throw SFTPClientInvalidConfig.invalidHostname
+        }
+
+        guard openSocketIn.validPort else {
+            throw SFTPClientInvalidConfig.invalidPort
+        }
+
+        guard authentication.name.isEmpty == false else {
+            throw SFTPClientInvalidConfig.invalidUsername
+        }
+
+        switch authentication.auth {
+        case let .password(pass):
+            guard pass.isEmpty == false else {
+                throw SFTPClientInvalidConfig.invalidPassword
+            }
+
+        case let .privateKey(key):
+            try checkUsableForSSH(key)
+
+        case let .privateKeys(keys):
+            precondition(!keys.isEmpty, "privateKeys must hold at least one key")
+            for key in keys {
+                try checkUsableForSSH(key)
+            }
         }
 
         do {
-            try await instance.login(timeOut: loginTimeOut)
+            try SSHInit()
         }
         catch {
-            try? await instance.close()
-            throw error
+            throw SFTPClientInvalidConfig.couldNotCreateSession(error)
         }
 
-        return instance
+        let session: LibSSH2Session
+        do {
+            session = try SessionInit()
+        }
+        catch {
+            SSHExit()
+            throw SFTPClientInvalidConfig.couldNotCreateSession(error)
+        }
+
+        do {
+            let knownHosts = try loadHostKeyAcceptanceSettings(
+                to: session,
+                with: hostKeyAcceptance,
+                for: openSocketIn
+            )
+            return (session, knownHosts)
+        }
+        catch {
+            try? SessionFree(session: session)
+            SSHExit()
+            throw error
+        }
+    }
+
+    /// Logs in, or closes the client and rethrows when that fails: nobody else can close a client that was never
+    /// returned.
+    func loginOrClose() async throws {
+        do {
+            try login()
+        }
+        catch {
+            try? await close()
+            throw error
+        }
+    }
+
+    /// Opens the socket, performs the SSH handshake, verifies the host key, authenticates, and initializes SFTP, all
+    /// under ``loginTimeOut``.
+    private func login() throws {
+        // Restore the operations timeout configured by the initializer afterwards.
+        let oldTimeout = SessionGetTimeout(session: session)
+        SessionSetTimeout(session: session, timeOut: loginTimeOut)
+        defer {
+            SessionSetTimeout(session: session, timeoutMilliseconds: oldTimeout)
+        }
+
+        let socket = try SessionHandshakeTCP(
+            session: session,
+            host: tcpLocation.trimmedHostname,
+            port: tcpLocation.port,
+            noDelay: tcpLocation.noDelay
+        )
+        internalStateQueue.sync {
+            self._socket = socket
+        }
+
+        try verifyHostKey()
+
+        try authenticate()
+
+        let sftp = try SFTPInit(session: session)
+
+        internalStateQueue.sync {
+            self._sftp = sftp
+        }
     }
 }
 

@@ -287,7 +287,7 @@ public func SessionLastError(
 /// - Parameter session: The session to inspect.
 /// - Returns: The error reported by the last libssh2 call.
 public func SessionLastErrno(session: LibSSH2Session) -> LibSSH2Error {
-    LibSSH2Error(code: libssh2.libssh2_session_last_errno(session.rawValue), message: session.lastErrorMessage)
+    .init(code: libssh2.libssh2_session_last_errno(session.rawValue), message: session.lastErrorMessage)
 }
 
 /// Overrides the session's last-error state.
@@ -320,7 +320,7 @@ public func SessionSetLastError(
 /// - Parameter session: The session to inspect.
 /// - Returns: ``LibSSH2SessionBlockDirections`` indicating which directions the session is blocked on.
 public func SessionBlockDirections(session: LibSSH2Session) -> LibSSH2SessionBlockDirections {
-    LibSSH2SessionBlockDirections(rawValue: Int(libssh2.libssh2_session_block_directions(session.rawValue)))
+    .init(rawValue: Int(libssh2.libssh2_session_block_directions(session.rawValue)))
 }
 
 /// Sets or clears a session option.
@@ -371,8 +371,12 @@ public func SessionSetTimeout(session: LibSSH2Session, timeoutMilliseconds: Int)
     libssh2.libssh2_session_set_timeout(session.rawValue, CLong(timeoutMilliseconds))
 }
 
+/// Sets the timeout, in seconds, used by blocking libssh2 calls.
+///
+/// `+infinity`, and any value that is not positive, disable the timeout. A positive value shorter than one millisecond
+/// waits one millisecond rather than disabling it.
 public func SessionSetTimeout(session: LibSSH2Session, timeOut: TimeInterval) {
-    let milliseconds = timeOut.milliseconds
+    let milliseconds = timeOut > 0 && timeOut.isFinite ? max(1, timeOut.milliseconds) : 0
     libssh2.libssh2_session_set_timeout(session.rawValue, CLong(clamping: milliseconds))
 }
 

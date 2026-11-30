@@ -64,7 +64,7 @@ struct ReferenceCacheIntegrationTests {
 
         try await withClient { client in
             try await writeRemoteFile(client, path: path, contents: Self.payload)
-            let other = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
             let cache = ReferenceCache(configuration: .init())
             client.attachCache(cache)
             let attached = client.hasCacheAttached()
@@ -79,7 +79,6 @@ struct ReferenceCacheIntegrationTests {
             client.detachCache()
             try await other.delete(path: path)
             try await other.close()
-            await cache.close()
 
             #expect(attached)
             #expect(!client.hasCacheAttached())
@@ -96,7 +95,7 @@ struct ReferenceCacheIntegrationTests {
 
         try await withClient { client in
             try await writeRemoteFile(client, path: path, contents: Self.payload)
-            let other = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
             let cache = ReferenceCache(configuration: .init(trustPolicy: .trustReports, metadata: .neverAnswer))
             client.attachCache(cache)
 
@@ -110,22 +109,21 @@ struct ReferenceCacheIntegrationTests {
             client.detachCache()
             try await other.delete(path: path)
             try await other.close()
-            await cache.close()
 
             #expect(first == Self.payload)
             #expect(second == changed)
         }
     }
 
-    @Test("closing the cache leaves its control connection open for the caller to close")
-    func closeLeavesControlConnectionOpen() async throws {
+    @Test("releasing the cache leaves its control connection open for the caller to close")
+    func releaseLeavesControlConnectionOpen() async throws {
         try await withClient { client in
-            let control = try await client.fork(loggedIn: true)
+            let control = try await client.fork()
             let cache = try await ReferenceCache(
                 controlConnection: control,
                 configuration: .init(resolvesRelativePaths: true)
             )
-            await cache.close()
+            _ = consume cache
 
             let workingDirectory = try await control.currentWorkingDirectory
             try await control.close()
@@ -141,8 +139,8 @@ struct ReferenceCacheIntegrationTests {
 
         try await withClient { client in
             try await writeRemoteFile(client, path: path, contents: Self.payload)
-            let other = try await client.fork(loggedIn: true)
-            let control = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
+            let control = try await client.fork()
             let cache = try await ReferenceCache(
                 controlConnection: control,
                 configuration: .init(trustPolicy: .statOnServer, revalidationInterval: 2.5)
@@ -170,7 +168,6 @@ struct ReferenceCacheIntegrationTests {
             client.detachCache()
             try await other.delete(path: path)
             try await other.close()
-            await cache.close()
             try await control.close()
 
             #expect(first == Self.payload)
@@ -200,8 +197,8 @@ struct ReferenceCacheIntegrationTests {
                     access: Date(timeIntervalSince1970: TimeInterval(written.attributes.accessTime))
                 )
             )
-            let other = try await client.fork(loggedIn: true)
-            let control = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
+            let control = try await client.fork()
             let cache = try await ReferenceCache(
                 controlConnection: control,
                 configuration: .init(trustPolicy: .statOnServer, revalidationInterval: 0)
@@ -232,7 +229,6 @@ struct ReferenceCacheIntegrationTests {
             client.detachCache()
             try await other.delete(path: path)
             try await other.close()
-            await cache.close()
             try await control.close()
 
             #expect(first == Self.payload)
@@ -250,8 +246,8 @@ struct ReferenceCacheIntegrationTests {
 
         try await withClient { client in
             try await writeRemoteFile(client, path: path, contents: Self.payload)
-            let other = try await client.fork(loggedIn: true)
-            let control = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
+            let control = try await client.fork()
             let cache = try await ReferenceCache(
                 controlConnection: control,
                 configuration: .init(trustPolicy: .statOnServer, revalidationInterval: 0)
@@ -277,7 +273,6 @@ struct ReferenceCacheIntegrationTests {
             client.detachCache()
             try await other.delete(path: path)
             try await other.close()
-            await cache.close()
             try await control.close()
 
             #expect(first == Self.payload)
@@ -296,8 +291,8 @@ struct ReferenceCacheIntegrationTests {
 
         try await withClient { client in
             try await writeRemoteFile(client, path: path, contents: small)
-            let other = try await client.fork(loggedIn: true)
-            let control = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
+            let control = try await client.fork()
             let cache = try await ReferenceCache(
                 controlConnection: control,
                 configuration: .init(trustPolicy: .sampleBlocks(count: 2), revalidationInterval: nil)
@@ -316,7 +311,6 @@ struct ReferenceCacheIntegrationTests {
             client.detachCache()
             try await other.delete(path: path)
             try await other.close()
-            await cache.close()
             try await control.close()
 
             #expect(first == small)
@@ -336,8 +330,8 @@ struct ReferenceCacheIntegrationTests {
 
         try await withClient { client in
             try await writeRemoteFile(client, path: path, contents: Self.payload)
-            let other = try await client.fork(loggedIn: true)
-            let control = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
+            let control = try await client.fork()
             let cache = try await ReferenceCache(
                 controlConnection: control,
                 configuration: .init(trustPolicy: .hashOnServer(.sha256), revalidationInterval: nil)
@@ -357,7 +351,6 @@ struct ReferenceCacheIntegrationTests {
             client.detachCache()
             try await other.delete(path: path)
             try await other.close()
-            await cache.close()
             try await control.close()
 
             #expect(first == Self.payload)
@@ -376,7 +369,7 @@ struct ReferenceCacheIntegrationTests {
         let destination = uniqueRemotePath("inmemory-rename-destination")
 
         try await withClient { client in
-            let other = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
             let cache = ReferenceCache(configuration: .init())
             client.attachCache(cache)
 
@@ -393,7 +386,6 @@ struct ReferenceCacheIntegrationTests {
             client.detachCache()
             try await other.delete(path: destination)
             try await other.close()
-            await cache.close()
 
             #expect(written == [0 ..< UInt64(Self.payload.count)])
             #expect(atSource.isEmpty)
@@ -413,8 +405,8 @@ struct ReferenceCacheIntegrationTests {
             try await client.createDirectory(path: directory, makePath: false)
             try await writeRemoteFile(client, path: file, contents: Self.payload)
             try await client.createSymLink(path: link, destination: directory)
-            let other = try await client.fork(loggedIn: true)
-            let control = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
+            let control = try await client.fork()
             let cache = try await ReferenceCache(
                 controlConnection: control,
                 configuration: .init(resolvesRelativePaths: true, deduplicatesSymlinks: true)
@@ -437,7 +429,6 @@ struct ReferenceCacheIntegrationTests {
             try await other.deleteFile(path: link)
             try await other.delete(path: directory)
             try await other.close()
-            await cache.close()
             try await control.close()
 
             #expect(first == Self.payload)
@@ -453,7 +444,7 @@ struct ReferenceCacheIntegrationTests {
         let changed = overwritten(Self.payload, at: 0, with: Self.marker)
 
         try await withClient { client in
-            let other = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
             let cache = ReferenceCache(configuration: .init())
             client.attachCache(cache)
 
@@ -480,7 +471,6 @@ struct ReferenceCacheIntegrationTests {
             client.detachCache()
             try await other.delete(path: path)
             try await other.close()
-            await cache.close()
 
             #expect(read == changed)
         }
@@ -500,7 +490,7 @@ struct ReferenceCacheIntegrationTests {
             try await writeRemoteFile(client, path: file, contents: Self.payload)
             _ = try await client.stat(path: file, followLink: false)
             _ = try await client.stat(path: file, followLink: true)
-            _ = try await client.contentsOfDirectory(path: directory, recursive: false)
+            _ = try await client.listDirectory(path: directory, recursive: false)
 
             let handle = try await client.openFile(.write, path: file, permissions: [])
             handle.offset = UInt64(Self.payload.count)
@@ -509,11 +499,10 @@ struct ReferenceCacheIntegrationTests {
 
             let linkStat = try await client.stat(path: file, followLink: false)
             let stat = try await client.stat(path: file, followLink: true)
-            let listing = try await client.contentsOfDirectory(path: directory, recursive: false)
+            let listing = try await client.listDirectory(path: directory, recursive: false)
 
             client.detachCache()
             try await client.delete(path: directory)
-            await cache.close()
 
             #expect(linkStat?.attributes.fileSize == grown)
             #expect(stat?.attributes.fileSize == grown)
@@ -540,7 +529,6 @@ struct ReferenceCacheIntegrationTests {
 
             client.detachCache()
             try await client.delete(path: path)
-            await cache.close()
 
             #expect(kept.first == 0 ..< UInt64(Self.payload.count))
             #expect(read == Self.payload + Self.marker)
@@ -554,7 +542,7 @@ struct ReferenceCacheIntegrationTests {
         let total = UInt64(Self.payload.count + Self.marker.count)
 
         try await withClient { client in
-            let other = try await client.fork(loggedIn: true)
+            let other = try await client.fork()
             let cache = ReferenceCache(configuration: .init())
             client.attachCache(cache)
 
@@ -574,7 +562,6 @@ struct ReferenceCacheIntegrationTests {
             client.detachCache()
             try await other.delete(path: destination)
             try await other.close()
-            await cache.close()
 
             #expect(atSource.isEmpty)
             #expect(atDestination == [0 ..< total])
@@ -596,7 +583,7 @@ struct ReferenceCacheIntegrationTests {
             try await writeRemoteFile(client, path: source, contents: Self.payload)
             try await writeRemoteFile(client, path: destination, contents: Self.payload.prefix(10))
 
-            let control = try await client.fork(loggedIn: true)
+            let control = try await client.fork()
             let cache = try await ReferenceCache(
                 controlConnection: control,
                 configuration: .init(deduplicatesSymlinks: true)
@@ -630,7 +617,6 @@ struct ReferenceCacheIntegrationTests {
             let storageViolations = await cache.memoryStorage.invariantViolations()
 
             client.detachCache()
-            await cache.close()
             try await control.close()
             try await client.delete(path: source)
             try await client.delete(path: destination)

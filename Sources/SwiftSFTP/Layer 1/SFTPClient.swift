@@ -1,5 +1,4 @@
 import Foundation
-import Logging
 
 public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
     // MARK: Identity
@@ -25,6 +24,9 @@ public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
     /// The attached cache and the registry of files open with it, or `nil`. Protected by `internalStateQueue`. See
     /// ``attachCache(_:)``.
     nonisolated(unsafe) var _cache: CacheAttachment?
+    /// The cache attachment of the swarm this client is a connection of, used in place of `_cache` while set. Protected
+    /// by `internalStateQueue`. See ``SFTPSwarm/attachCache(_:)``.
+    nonisolated(unsafe) var _sharedCache: SharedCacheAttachment?
     /// Changes of abandoned calls finished or dropped since the cache last heard of them. Protected by
     /// `finishedChangesLock`, never by the session I/O lock, so handing them over never waits on a transfer. See
     /// ``reportFinishedChanges()``.
@@ -37,13 +39,13 @@ public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
     let operationsTimeOut: TimeInterval?
     let hostKeyAcceptance: HostKeyAcceptance
     let compressionPreference: (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm])
-    /// Shared with child handles (files, shell agent) for close/deinit diagnostics.
-    let logger: Logger?
-    /// Inherited by ``SFTPFile`` and ``SSHShellAgent`` so they trap if destroyed without ``close()``.
-    let trapOnDeInitWithoutClose: Bool
+    let cipherPreference: (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm])
+    /// Receives the failures of closing on deinitialization: the client's own, and those of the file handles and shell
+    /// agents opened from it.
+    let deinitErrorHandler: DeinitErrorHandler
     let authentication: UserAuthentication
-    /// The most recent timeout configured by `login(timeOut:)`. Protected by `internalStateQueue`.
-    nonisolated(unsafe) var loginTimeOut: TimeInterval = 10.0
+    /// The timeout for connecting, authenticating, and initializing SFTP, inherited by forks.
+    let loginTimeOut: TimeInterval
     /// Backing storage for ``teardownGracePeriod``. Protected by `internalStateQueue`.
     nonisolated(unsafe) var _teardownGracePeriod: TimeInterval = 1.0
     /// Backing storage for ``readAhead``. Protected by `internalStateQueue`.
@@ -69,97 +71,84 @@ public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
 
     // MARK: Initialization
 
-    public init(
-        openSocketIn: TCPLocation,
-        operationsTimeOut: TimeInterval? = 10.0,
+    public convenience init(
+        _ openSocketIn: TCPLocation,
         hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
         authentication: UserAuthentication,
         compressionPreference: (
             clientToServer: [CompressionAlgorithm],
             serverToClient: [CompressionAlgorithm]
         ) = ([], []),
-        logger: Logger? = nil,
-        trapOnDeInitWithoutClose: Bool = false
+        cipherPreference: (
+            clientToServer: [CipherAlgorithm],
+            serverToClient: [CipherAlgorithm]
+        ) = ([], []),
+        loginTimeOut: TimeInterval = 10.0,
+        operationsTimeOut: TimeInterval? = 10.0,
+        deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
+    ) async throws {
+        try self.init(
+            unconnectedTo: openSocketIn,
+            hostKeyAcceptance: hostKeyAcceptance,
+            authentication: authentication,
+            compressionPreference: compressionPreference,
+            cipherPreference: cipherPreference,
+            loginTimeOut: loginTimeOut,
+            operationsTimeOut: operationsTimeOut,
+            deinitErrorHandler: deinitErrorHandler
+        )
+        try await loginOrClose()
+    }
+
+    /// Creates a client with its libssh2 session configured, without connecting.
+    ///
+    /// The public initializer and ``fork()`` follow it with ``loginOrClose()`` straight away, so no caller sees a
+    /// client that is not logged in. Tests use it on its own for what needs no server.
+    init(
+        unconnectedTo openSocketIn: TCPLocation,
+        hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
+        authentication: UserAuthentication,
+        compressionPreference: (
+            clientToServer: [CompressionAlgorithm],
+            serverToClient: [CompressionAlgorithm]
+        ) = ([], []),
+        cipherPreference: (
+            clientToServer: [CipherAlgorithm],
+            serverToClient: [CipherAlgorithm]
+        ) = ([], []),
+        loginTimeOut: TimeInterval = 10.0,
+        operationsTimeOut: TimeInterval? = 10.0,
+        deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
     ) throws(SFTPClientInvalidConfig) {
-        // initial validation
-        guard openSocketIn.hostnameCheckup != .invalid else {
-            throw SFTPClientInvalidConfig.invalidHostname
-        }
-
-        guard openSocketIn.validPort else {
-            throw SFTPClientInvalidConfig.invalidPort
-        }
-
+        loginTimeOut.requireValidTimeout("loginTimeOut")
         // `nil` and `+infinity` both mean no blocking timeout (libssh2 default).
-        // Reject zero, negative, NaN, and `-infinity`.
-        let normalizedOperationsTimeOut: TimeInterval?
-        if let operationsTimeOut {
-            guard operationsTimeOut > 0 else {
-                throw SFTPClientInvalidConfig.invalidTimeOutValue
-            }
-            normalizedOperationsTimeOut = operationsTimeOut.isFinite ? operationsTimeOut : nil
-        }
-        else {
-            normalizedOperationsTimeOut = nil
-        }
+        operationsTimeOut?.requireValidTimeout("operationsTimeOut")
+        let normalizedOperationsTimeOut = operationsTimeOut.flatMap { $0.isFinite ? $0 : nil }
 
-        guard authentication.name.isEmpty == false else {
-            throw SFTPClientInvalidConfig.invalidUsername
-        }
-
-        switch authentication.auth {
-        case let .password(pass):
-            guard pass.isEmpty == false else {
-                throw SFTPClientInvalidConfig.invalidPassword
-            }
-
-        case let .privateKeys(set):
-            for keyFile in set.files {
-                guard FileManager.default.fileExists(atPath: keyFile.file.path) else {
-                    throw SFTPClientInvalidConfig.invalidPrivateKey(POSIXError(.ENOENT))
-                }
-            }
-
-        case let .privateKeyFile(file, _):
-            // Deprecated single-key mode; kept for API compatibility.
-            guard FileManager.default.fileExists(atPath: file.path) else {
-                throw SFTPClientInvalidConfig.invalidPrivateKey(POSIXError(.ENOENT))
-            }
-
-        case .privateKeyString:
-            break
-        }
+        let prepared = try Self.prepareSession(
+            openSocketIn: openSocketIn,
+            hostKeyAcceptance: hostKeyAcceptance,
+            authentication: authentication
+        )
 
         // store state
 
         self.tcpLocation = openSocketIn
+        self.loginTimeOut = loginTimeOut
         self.operationsTimeOut = normalizedOperationsTimeOut
         self.hostKeyAcceptance = hostKeyAcceptance
-        self.logger = logger
-        self.trapOnDeInitWithoutClose = trapOnDeInitWithoutClose
+        self.deinitErrorHandler = deinitErrorHandler
         self.authentication = authentication
         self.compressionPreference = (
             clientToServer: CompressionAlgorithm.sanitizePreferencesArray(compressionPreference.clientToServer),
             serverToClient: CompressionAlgorithm.sanitizePreferencesArray(compressionPreference.serverToClient)
         )
-
-        // init session
-
-        do {
-            try SSHInit()
-        }
-        catch {
-            throw SFTPClientInvalidConfig.couldNotCreateSession(error)
-        }
-
-        do {
-            self.session = try SessionInit()
-        }
-        catch {
-            // Balance the SSHInit above; deinit does not.
-            SSHExit()
-            throw SFTPClientInvalidConfig.couldNotCreateSession(error)
-        }
+        self.cipherPreference = (
+            clientToServer: cipherPreference.clientToServer.uniqued(),
+            serverToClient: cipherPreference.serverToClient.uniqued()
+        )
+        self.session = prepared.session
+        self._knownHosts = prepared.knownHosts
 
         Self.configureCompression(
             session: session,
@@ -175,21 +164,11 @@ public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
                 .joined(separator: ",")
         )
 
-        // HostKeys
-
-        do {
-            self._knownHosts = try Self.loadHostKeyAcceptanceSettings(
-                to: session,
-                with: hostKeyAcceptance,
-                location: openSocketIn
-            )
-        }
-        catch {
-            // Balance SessionInit and SSHInit from above; deinit does not free them.
-            try? SessionFree(session: session)
-            SSHExit()
-            throw error
-        }
+        Self.configureCiphers(
+            session: session,
+            clientToServerPreference: self.cipherPreference.clientToServer,
+            serverToClientPreference: self.cipherPreference.serverToClient
+        )
 
         if let normalizedOperationsTimeOut {
             SessionSetTimeout(session: session, timeoutMilliseconds: normalizedOperationsTimeOut.milliseconds)
@@ -197,14 +176,53 @@ public final class SFTPClient: SFTPClientProtocol, SFTPClientWithCache {
         SessionSetBlocking(session: session, blocking: true)
     }
 
+    public class func preflightConfigurationCheck(
+        _ openSocketIn: TCPLocation,
+        hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
+        authentication: UserAuthentication
+    ) throws(SFTPClientInvalidConfig) {
+        let prepared = try prepareSession(
+            openSocketIn: openSocketIn,
+            hostKeyAcceptance: hostKeyAcceptance,
+            authentication: authentication
+        )
+
+        if let knownHosts = prepared.knownHosts {
+            KnownHostFree(hosts: knownHosts)
+        }
+        try? SessionFree(session: prepared.session)
+        SSHExit()
+    }
+
+    /// Closes a client released without ``close()``.
+    ///
+    /// This skips the polite goodbye ``close()`` gives the server: dropping the socket is what releases the connection,
+    /// and with the socket down first nothing here waits for the network, so releasing a client never blocks. The file
+    /// handles and shell agents opened from it hold it, so they are closed by then.
     deinit {
-        let closed = internalStateQueue.sync {
-            _closed
+        guard let resources = takeTeardownResources() else {
+            return
         }
 
-        if trapOnDeInitWithoutClose, !closed {
-            logger?.error("`SFTPClient` was destroyed without calling `close()` before.")
-            raiseTrap()
+        resources.keepAliveTask?.cancel()
+
+        do {
+            try teardown(resources, politely: false)
+        }
+        catch {
+            deinitErrorHandler(DeinitError(source: .sftpClient, underlyingError: error))
+        }
+
+        // The teardown dropped the calls still abandoned, which the server may yet apply: the cache hears of them after
+        // this client is gone.
+        let reports = finishedChangesLock.withLock {
+            defer { _finishedChanges = [] }
+            return _finishedChanges
+        }
+        if !reports.isEmpty {
+            Task.detached {
+                await Self.deliver(reports)
+            }
         }
     }
 }

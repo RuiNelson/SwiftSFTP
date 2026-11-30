@@ -2,14 +2,9 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-[![macOS](https://img.shields.io/badge/macOS-11+-lightgrey?logo=apple&logoColor=white)](Package.swift)
-[![iOS](https://img.shields.io/badge/iOS-14+-lightgrey?logo=apple&logoColor=white)](Package.swift)
-[![visionOS](https://img.shields.io/badge/visionOS-1+-lightgrey?logo=apple&logoColor=white)](Package.swift)
-[![watchOS](https://img.shields.io/badge/watchOS-7+-lightgrey?logo=apple&logoColor=white)](Package.swift)
-[![tvOS](https://img.shields.io/badge/tvOS-14+-lightgrey?logo=apple&logoColor=white)](Package.swift)
-[![Linux](https://img.shields.io/badge/Linux-supported-lightgrey?logo=linux&logoColor=white)](Scripts/LinuxBuild/build.sh)
-[![Android](https://img.shields.io/badge/Android-28+-lightgrey?logo=android&logoColor=white)](Scripts/AndroidBuild/build.sh)
-[![Windows](https://img.shields.io/badge/Windows-supported-lightgrey?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg%3D%3D)](.github/workflows/ci.yml)
+[![Apple](https://img.shields.io/badge/Apple-macOS%2012%2B%20%7C%20Mac%20Catalyst%2015%2B%20%7C%20iOS%2015%2B%20%7C%20visionOS%201%2B%20%7C%20watchOS%209%2B%20%7C%20tvOS%2015%2B-lightgrey?logo=apple&logoColor=white)](Package.swift)
+
+[![Linux](https://img.shields.io/badge/Linux-glibc%20%7C%20musl-lightgrey?logo=linux&logoColor=white)](Scripts/LinuxBuild/build.sh) [![Android](https://img.shields.io/badge/Android-28+-lightgrey?logo=android&logoColor=white)](Scripts/AndroidBuild/build.sh) [![Windows](https://img.shields.io/badge/Windows-supported-lightgrey?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg%3D%3D)](.github/workflows/ci.yml)
 
 [![Swift Package Manager](https://img.shields.io/badge/SPM-supported-orange.svg)](https://swift.org/package-manager/)
 [![Release](https://img.shields.io/github/v/release/RuiNelson/SwiftSFTP)](https://github.com/RuiNelson/SwiftSFTP/releases)
@@ -25,11 +20,12 @@ Whether you need to quickly upload files, manage a remote filesystem, or build a
 
 - **Ergonomic API**: High-level abstractions over SFTP and SSH functionalities using modern Swift concurrency (`async/await`).
 - **Solid Base**: Built on top of `libssh2` and OpenSSL, compiled from pinned C sources by SwiftPM on every supported platform.
-- **Fast**: Outperforms other Swift SFTP clients — 5.3× upload and 2.8× download over one connection, keeping up to 2 MiB in flight per connection; `multiUpload` / `multiDownload` add connections when a link has headroom; see [Benchmarks](#benchmarks).
-- **Resumable Transfers**: `upload` / `download` and `multiUpload` / `multiDownload` can continue interrupted transfers; see [Uploading and Downloading](Documentation/UserGuide.md#uploading-and-downloading) and [Resumable parallel transfers](Documentation/UserGuide.md#resumable-parallel-transfers).
+- **Fast**: Outperforms other Swift SFTP clients — 5.0× upload and 2.9× download over one connection, keeping up to 2 MiB in flight per connection; a swarm spreads large transfers over several connections when a link has headroom; see [Benchmarks](#benchmarks).
+- **Resumable Transfers**: `upload` / `download` continue an interrupted transfer with `resume: true`. An `SFTPClient` writes the destination directly and appends what it is missing; a swarm sends a file above its `smallFileThreshold` (10 MiB by default) in stripes into a temporary file, renamed into place once complete, which the next call continues where it stopped; see [Uploading and Downloading](Documentation/UserGuide.md#uploading-and-downloading).
+- **Connection Swarms**: `SFTPSwarm` keeps several connections to one server open and uses them as one client: each operation goes to a free connection, large transfers are split into stripes across all of them, broken connections are replaced, and auto-tune finds the number of connections that is fastest; see [Swarms of Connections](Documentation/UserGuide.md#swarms-of-connections).
 - **Block-Level Cache (optional)**: Keeps what a client reads from the server so that reading it again costs nothing: attach a `ReferenceCache` in two lines, choose the memory budget, replace the storage backend, or plug in a custom cache; see [Block-Level Cache](Documentation/BlockLevelCache.md).
 - **Shell Agent**: Server-side copy, move, concatenation, hash, archive, download, nanosecond-resolution `stat` and related work over a persistent shell on the same session, without hauling the payload over the network; see [Shell Agent](Documentation/ShellAgent.md).
-- **AVFoundation Playback**: The optional `SwiftSFTPAVFoundation` product streams remote media into `AVPlayer` over one or several connections, with seeking, parallel striped reads and read-ahead; see [AVFoundation Playback](#avfoundation-playback).
+- **AVFoundation Playback**: The optional `SwiftSFTPAVFoundation` product streams remote media into `AVPlayer` over one connection or a swarm, with seeking, parallel reads and read-ahead; see [AVFoundation Playback](#avfoundation-playback).
 - **EXIF Metadata**: The optional `SwiftSFTPEXIFKit` product reads, edits and removes the EXIF of remote images with [EXIFKit](https://github.com/RuiNelson/EXIFKit), reading only the byte ranges that hold metadata; see [EXIF Metadata](#exif-metadata).
 - **Cryptographic Utilities**: OpenSSL helpers to validate user keys and `known_hosts` host keys, plus key generation and conversion for Ed25519, Ed448, ECDSA, RSA, ML-DSA and SLH-DSA; see [Cryptographic Utilities](Documentation/CryptographicUtils.md).
 - **Low-Level Access**: Fully exposed `libssh2` wrappers (Layer 0), allowing users to expand functionality or perform other non-SFTP related SSH tasks.
@@ -42,16 +38,14 @@ Here is a quick-start example showing how to connect, navigate, and upload files
 import SwiftSFTP
 import Foundation
 
-// - Instantiate an SFTP client
-let myClient = try SFTPClient(
-    openSocketIn: .init(hostname: "localhost", port: 6922),
-    hostKeyAcceptance: .acceptAny, // Configurable for strict host key checking
-    authentication: .init(name: "bulbasaur", auth: .password("pass123")), // Also supports .privateKey
-    compressionPreference: (clientToServer: [.zlib], serverToClient: [.zlib]) // Falls back to .none if unsupported
-)
-
-// - Call this to connect
-try await myClient.login()
+// - Instantiate an SFTP client: this connects and logs in
+let myClient = try await SFTPClient("sftp://bulbasaur:pass123@localhost:6922")
+    // supports IPv4, IPv6,
+    //          host key validation,
+    //          private key auth (one or more),
+    //          client-to-server and server-to-client compression
+    //          timeouts, etc.
+    // check reference documentation!
 
 // - Check server banner
 let banner = try await myClient.banner
@@ -62,7 +56,7 @@ let home = try await myClient.currentWorkingDirectory
 print(home)
 
 // - List a directory
-let contents = try await myClient.contentsOfDirectory(path: "./Fixtures")
+let contents = try await myClient.listDirectory(path: "./Fixtures")
 
 // - Open a file handle
 if let largestFile = contents.bySize.last {
@@ -74,6 +68,8 @@ if let largestFile = contents.bySize.last {
     // Seek
     myFileHandle.offset = 2048
     // ...
+
+    // Optional: a released handle closes itself. Close it when the outcome matters, such as before a rename.
     try await myFileHandle.close()
 }
 
@@ -94,22 +90,30 @@ try await myClient.upload(from: localFile, to: "/home/bulbasaur/myfolder/myfile.
 // - Delete a file or directory with everything in it (less radical methods available)
 try await myClient.delete(path: "myfolder")
 
-// - Close the connection
+// - Close the connection (optional: a released client closes itself, without waiting for the server)
 try await myClient.close()
 ```
 
 The example requests zlib compression in both directions, with automatic fallback to `.none` if the server does not
-support it. Check `myClient.compression` after login for the negotiated algorithms.
+support it. Check `myClient.compression` for the negotiated algorithms.
+
+Closing is optional for clients, files, and shell agents: release one and it closes itself, reporting any failure to the
+client's `deinitErrorHandler`. Using one after `close()` is a bug in the calling code, so debug
+builds stop there with an assertion failure, and release builds throw `MisuseError`. See
+[Closing and releasing](Documentation/UserGuide.md#closing-and-releasing) and
+[Errors, misuse, and impossible values](Documentation/UserGuide.md#errors-misuse-and-impossible-values).
 
 For complete details, see:
 
 - [User's Guide](Documentation/UserGuide.md) — connections, transfers, and filesystem operations:
   - [Connecting to a Server](Documentation/UserGuide.md#connecting-to-a-server)
+  - [Closing and Releasing](Documentation/UserGuide.md#closing-and-releasing)
   - [Authentication](Documentation/UserGuide.md#authentication)
   - [Host Key Verification](Documentation/UserGuide.md#host-key-verification)
   - [Navigating the Remote Filesystem](Documentation/UserGuide.md#navigating-the-remote-filesystem)
   - [Working with Files](Documentation/UserGuide.md#working-with-files)
   - [Uploading and Downloading](Documentation/UserGuide.md#uploading-and-downloading)
+  - [Swarms of Connections](Documentation/UserGuide.md#swarms-of-connections)
   - [Copying, Renaming, and Deleting](Documentation/UserGuide.md#copying-renaming-and-deleting)
   - [Symlinks](Documentation/UserGuide.md#symlinks)
   - [Filesystem Statistics](Documentation/UserGuide.md#filesystem-statistics)
@@ -152,23 +156,27 @@ import AVFoundation
 import SwiftSFTP
 import SwiftSFTPAVFoundation
 
-// Use authenticated clients and keep them open throughout playback. Each fork is another connection,
-// and the connections read different stripes of the file at the same time.
-let clients = [client, try await client.fork(), try await client.fork(), try await client.fork()]
-let item = clients.makePlayerItem(at: "/Videos/holiday.mp4")
+// Use an authenticated client or swarm, and keep it open throughout playback. The connections of a swarm
+// read different parts of the file at the same time.
+let swarm = try await SFTPSwarm(client, numberOfForksToCreate: 3)
+let item = await swarm.makePlayerItem(path: "/Videos/holiday.mp4")
 let player = AVPlayer(playerItem: item)
 player.play()
 
-// A single connection works too. Use an asset for metadata, asset options, or custom AVFoundation workflows:
-let asset = client.makeAsset(at: "/Videos/holiday.mp4")
+// Use an asset for metadata, asset options, or custom AVFoundation workflows. A plain SFTPClient works too,
+// over its one connection.
+let asset = await swarm.makeAsset(path: "/Videos/holiday.mp4")
 ```
 
-Each client opens the file read-only when AVFoundation loads it. The clients fetch 2 MiB stripes in parallel and read
-8 MiB ahead of playback; pass `stripeSize:` and `readAheadSize:` to change either. Playback and seeking never create a
-local copy. Releasing an asset or its player item cancels its pending reads and closes its file handles. The caller
-still owns and closes the SFTP clients. The media type is inferred from the filename; pass `contentType: .mpeg4Movie`
-for an extensionless MP4. The adapter is unavailable on watchOS, Linux, and Android.
-See [Integrations](Documentation/Integrations.md#avfoundation-playback) for read-ahead, lifetime, and error handling
+Both methods are `async`, because an asset made from a swarm asks it for its connections: it gets one worker per
+connection that takes work when it is created, and one from a plain client gets one worker. Each worker opens the file
+read-only when it first fetches, through the swarm, which spreads the workers over its connections. The workers fetch
+2 MiB pieces in parallel and read 8 MiB ahead of playback; pass `bufferSize:` and `readAhead:` to change either.
+Playback and seeking never create a local copy. Releasing an asset or its player item cancels its pending reads and
+closes its file handles. The caller still owns the client or swarm: keep it open until playback ends, since closing it
+under a playing asset is a misuse. The media type is inferred from the filename; pass `contentType: .mpeg4Movie` for an
+extensionless MP4. The adapter is unavailable on watchOS, Linux, and Android. See
+[Integrations](Documentation/Integrations.md#avfoundation-playback) for read-ahead, lifetime, and error handling
 details.
 
 The [sample app](SampleApp/README.md) includes a SwiftUI player for macOS, iOS, and visionOS, using this checkout's
@@ -209,7 +217,7 @@ Add the following dependency to your `Package.swift` file:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "3.0.0")
+    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.0.0")
 ]
 ```
 
@@ -233,7 +241,7 @@ For EXIF metadata, enable the `EXIFKit` trait and use `.product(name: "SwiftSFTP
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "3.24.0", traits: ["EXIFKit"])
+    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.0.0", traits: ["EXIFKit"])
 ]
 ```
 
@@ -247,7 +255,7 @@ MD5-encrypted PEM keys, and the 3DES, Blowfish, RC4 and CAST ciphers.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "3.24.0", traits: ["LegacyAlgorithms"])
+    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.0.0", traits: ["LegacyAlgorithms"])
 ]
 ```
 
@@ -276,13 +284,17 @@ certificate. Xcode signs the built product as part of the application's normal s
 The first build compiles OpenSSL; subsequent builds are incremental.
 
 Libssh2 is built with SSH zlib compression support and links the platform's `libz`.
-Apple SDKs and the Android NDK provide it; Linux builds require the zlib development
+Apple SDKs, the Android NDK and Swift's Static Linux SDK (musl) provide it; glibc Linux builds require the zlib development
 package (for example, `sudo apt-get install zlib1g-dev` on Debian/Ubuntu). Windows has no system zlib,
 so SwiftPM compiles the pinned [zlib](https://github.com/madler/zlib) source (`Vendor/zlib`, under the zlib license)
 into SwiftSFTP, and Windows consumers need nothing installed.
 Compression is disabled by default per session. Configure it with `compressionPreference` when creating an
 `SFTPClient`; see [SSH compression](Documentation/UserGuide.md#ssh-compression). Layer 0 callers can enable it with
 `SessionFlag(session: session, flag: .compress, value: true)` before the SSH handshake.
+
+libssh2 asks for ChaCha20-Poly1305 first, which it computes in portable C. Where OpenSSL builds its assembly (64-bit Arm and
+x86-64 on Apple platforms, Linux and Android), `cipherPreference` with `.aes128GCM` is faster and lighter on the CPU; see
+[SSH cipher](Documentation/UserGuide.md#ssh-cipher).
 
 OpenSSL preparation and its generated sources are maintained in
 [SwiftSFTP-OpenSSL](https://github.com/RuiNelson/SwiftSFTP-OpenSSL), included here as
@@ -292,7 +304,7 @@ use `git clone --recurse-submodules` when checking out this repository manually.
 The package includes a privacy manifest for the SDK's file metadata access. Applications
 remain responsible for their own data practices and privacy declarations.
 See [OpenSSL source maintenance](Documentation/OpenSSLSourceBuild.md) for the pinned
-configuration, updating instructions, and the portable C performance tradeoff.
+configuration, the assembly, updating instructions, and the portable C fallback.
 
 ### Crypto coexistence
 
@@ -307,12 +319,12 @@ consumer test and the optional official MEGA artifact check.
 
 ## Benchmarks
 
-On a Wi-Fi network, SwiftSFTP uploaded a 100 MiB file 5.3× faster and downloaded it 2.8× faster than
+On a Wi-Fi network, SwiftSFTP uploaded a 100 MiB file 5.0× faster and downloaded it 2.9× faster than
 [Citadel 0.12.1](https://github.com/orlandos-nl/Citadel), another Swift SFTP library, over a single
 connection. Much of that gap comes from how the two clients use the connection: SwiftSFTP keeps up to
 2 MiB of data in flight per connection, while the Citadel transfer path used in this benchmark waits
 for each request to be answered before sending the next. The numbers below show the difference; the
-rest of the section explains when it matters — and when adding connections does not help.
+rest of the section explains when it matters, and when more connections help.
 
 Citadel can achieve transfer speeds comparable to SwiftSFTP, but doing so requires substantial
 implementation and tuning effort from the library's consumer. SwiftSFTP provides request pipelining
@@ -321,8 +333,8 @@ so consumers get these optimizations without having to implement them themselves
 compare the transfer paths used here; they do not establish Citadel's maximum achievable throughput.
 
 <p>
-  <img src="Documentation/benchmark-upload.svg" alt="Upload throughput: Citadel 5.05 MiB/s (baseline), SwiftSFTP 1 worker 26.55 MiB/s (+426%), SwiftSFTP 2 workers 25.29 MiB/s (+401%), SwiftSFTP 2 workers resumable 24.96 MiB/s (+394%)" width="49%" />
-  <img src="Documentation/benchmark-download.svg" alt="Download throughput: Citadel 7.94 MiB/s (baseline), SwiftSFTP 1 worker 22.36 MiB/s (+182%), SwiftSFTP 2 workers 20.97 MiB/s (+164%), SwiftSFTP 2 workers resumable 20.74 MiB/s (+161%)" width="49%" />
+  <img src="Documentation/benchmark-upload.svg" alt="Animated upload throughput as a share of the raw TCP throughput iperf3 measured on the same link: iperf3 24.91 MiB/s (baseline, 100%), SwiftSFTP over one connection 24.88 MiB/s (99.9%), SwiftSFTP over a swarm of 3 connections 25.59 MiB/s (102.7%), Citadel 4.94 MiB/s (19.8%)" width="380" />
+  <img src="Documentation/benchmark-download.svg" alt="Animated download throughput as a share of the raw TCP throughput iperf3 measured on the same link: iperf3 22.77 MiB/s (baseline, 100%), SwiftSFTP over one connection 22.53 MiB/s (99.0%), SwiftSFTP over a swarm of 3 connections 22.38 MiB/s (98.3%), Citadel 7.90 MiB/s (34.7%)" width="380" />
 </p>
 
 ### How the test was run
@@ -334,19 +346,31 @@ buffer sizes and options in the benchmark source. Every configuration ran three 
 is reported, so an unrelated Wi-Fi hiccup is less likely to decide the result. Each transfer was
 verified to have the expected 100 MiB size.
 
-SwiftSFTP used its default 2 MiB read-ahead and write-ahead windows and was built with the portable
-OpenSSL configuration SwiftPM produces (see [Source distribution](#source-distribution)). Random data
+To show what the link itself can carry, [iperf3](https://iperf.fr) measured raw TCP throughput between the
+same two machines for 15 seconds in each direction, with no SSH or SFTP involved. It is the baseline of
+each chart. The link is not symmetric: it carried 209 Mbit/s (24.91 MiB/s) from the Mac to the server and
+191 Mbit/s (22.77 MiB/s) back, which is why every client downloads more slowly than it uploads.
+
+SwiftSFTP used its default 2 MiB read-ahead and write-ahead windows and was built with portable-C OpenSSL,
+before OpenSSL's assembly was built (see [Source distribution](#source-distribution)). Random data
 keeps compression from affecting the result.
 
 ### Results
 
-The charts use the API's term, **worker**, for one parallel transfer; each worker normally uses its own
-connection. The one-connection bars use plain `upload` / `download`; the two-worker bars use
-`multiUpload` / `multiDownload`. The time under each bar is for the full 100 MiB file.
+Each chart starts with the iperf3 baseline (100%) and shows every client as a share of it. A dot runs back
+and forth along its track at a speed proportional to the throughput, the baseline's dot making one round
+trip per second, so a faster dot is a faster transfer. The SwiftSFTP dots use
+plain `upload` / `download`, over one connection and over an `SFTPSwarm` of three connections, the count
+`autoTuneForUpload` and `autoTuneForDownload` chose on this link. The time under each track is for the full
+100 MiB file.
 
-Over one connection, SwiftSFTP uploads 5.3× and downloads 2.8× as fast as Citadel. Two workers were
-slightly slower than one on this link, and resumability cost about 1%. The charts express improvement as
-a percentage increase over Citadel; +426% is the same as 5.3× faster.
+Over one connection, SwiftSFTP reaches 99.9% of the link's raw TCP throughput on upload and 99.0% on
+download, despite SSH encryption and the SFTP protocol on top; Citadel reaches 19.8% and 34.7%. That makes
+SwiftSFTP 5.0× as fast on upload and 2.9× as fast on download. Because one connection already fills this
+link, the swarm has little left to gain: 102.7% on upload, a little above iperf3's single TCP stream since
+three streams share the link, and 98.3% on download (see
+[When more connections help](#when-more-connections-help)). The dots move only in
+viewers that play animated SVG; with reduced motion requested, each one rests at the end of its track.
 
 ### Why one connection is faster
 
@@ -374,49 +398,51 @@ of MiB/s.
 
 ### When more connections help
 
-`multiUpload` and `multiDownload` split a file across workers, each an independent connection with its
-own in-flight window and TCP congestion window. One connection's throughput is capped by its window:
+An [`SFTPSwarm`](Documentation/UserGuide.md#swarms-of-connections) keeps several connections to one server
+open and spreads each large transfer over them in stripes, each connection with its own in-flight window and TCP
+congestion window. One connection's throughput is capped by its window:
 
     throughput ≈ window size ÷ round-trip time
 
 At the 2 MiB default, one connection cannot exceed about 67 MiB/s on a 30 ms link or 20 MiB/s on a
 100 ms link, however much bandwidth the link offers. The actual rate is the lower of that window limit
-and the link's own capacity. Workers add windows, so they help when round trips are long, when a server
-limits a single session, or when the link has more bandwidth than one window can keep busy.
+and the link's own capacity. More connections add windows, so they help when round trips are long, when
+a server limits a single session, or when the link has more bandwidth than one window can keep busy.
 
-On this Wi-Fi network, the link, not the 2 MiB window, was the limit, so a second connection had little
-to add. It shared the same radio and added handshake and coordination work, and the transfer finished
-4.7% slower on upload and 6.2% slower on download. That is a result for this link, not a rule: on a
-high-latency or per-session-limited link, extra workers can be substantially faster. The right count is
-worth measuring rather than assuming.
+Where the link itself is the limit, as on a busy Wi-Fi network, more connections share the same capacity
+and add handshakes and coordination, so they can make a transfer slower. The right count is worth
+measuring rather than assuming.
 
 ### What resumability costs
 
-A resumable multi-transfer appends a small trailer past the payload, recording which blocks have
-arrived, so a later call can skip the completed parts. The trailer is removed before the file is put in
-place. Compared with the non-resumable two-worker runs, that bookkeeping cost 1.3% on upload and 1.1% on
-download. A resumable upload opens one extra connection for its trailer; a resumable download writes its
-trailer locally and uses no extra connection. You pay this cost only when you ask
-`multiUpload` / `multiDownload` to be resumable.
+`upload` and `download` on an `SFTPClient`, and on a swarm for a file of `smallFileThreshold` (10 MiB by
+default) or less, write the destination directly and keep no bookkeeping: `resume: true` continues from
+the destination's current size. A swarm sends a larger file in stripes into a temporary file beside the
+destination and renames it into place once complete. The temporary file is preallocated and carries a
+small trailer past the payload, recording how many bytes from the start have arrived. That count is
+rewritten at most once a second: eight bytes, sent on a connection the upload already uses, or written to
+the local file of a download. The trailer is cut off with one truncation before the rename.
 
 ### Measure your own link
 
-The best worker count depends on the network, so `multiTune` measures it: it transfers a test file at
-increasing parallelism and returns the count with the highest throughput. On a link that one connection
-already saturates, it reports 1. The [`Benchmark`](Benchmark) package builds the harness used above and
-ships it as the `swift-sftp-benchmark` and `swift-sftp-multitune` executables:
+The best number of connections depends on the network, so `autoTuneForUpload` and `autoTuneForDownload`
+measure it: they transfer a test file over a growing number of connections, leave the swarm at the
+fastest, and return every measurement. Started from one connection on a link that one connection already
+saturates, they normally stay at one. The [`Benchmark`](Benchmark) package ships the benchmark as the
+`swift-sftp-benchmark` executable, now comparing SwiftSFTP over one connection and over a swarm with
+Citadel, and auto-tune as `swift-sftp-autotune`:
 
 ```sh
 swift build --package-path Benchmark -c release
 swift run --package-path Benchmark -c release swift-sftp-benchmark --help
-swift run --package-path Benchmark -c release swift-sftp-multitune --help
+swift run --package-path Benchmark -c release swift-sftp-autotune --help
 ```
 
 Use release builds for throughput measurements. See
-[Choosing a worker count](Documentation/UserGuide.md#choosing-a-worker-count) for the `multiTune` API and
-[the Benchmark README](Benchmark/README.md) for server setup and options.
+[Finding the best number of connections](Documentation/UserGuide.md#finding-the-best-number-of-connections)
+for the auto-tune API and [the Benchmark README](Benchmark/README.md) for server setup and options.
 
-These figures describe one Wi-Fi network, one server, and one moment in October 2026. Interference,
+These figures describe one Wi-Fi network, one server, and one moment in November 2026. Interference,
 round-trip time, server disk speed, SSH cipher, and other traffic all move them, so treat them as a
 demonstration of the mechanism rather than a promise for your deployment.
 
@@ -434,7 +460,6 @@ SwiftSFTP depends on the following libraries. Their licenses apply when you use 
 | **libssh2** | SSH/SFTP protocol (vendored C sources) | [BSD-3-Clause](Vendor/libssh2/COPYING) | [Vendor/libssh2/COPYING](Vendor/libssh2/COPYING) |
 | **OpenSSL** | Cryptography (pinned source snapshot, compiled by SwiftPM) | [Apache License 2.0](https://github.com/RuiNelson/SwiftSFTP-OpenSSL/blob/main/Sources/OpenSSLCrypto/LICENSE.txt) | [SwiftSFTP-OpenSSL](https://github.com/RuiNelson/SwiftSFTP-OpenSSL) |
 | **PathWorks** | Path utilities (SwiftPM dependency) | [MIT](https://github.com/RuiNelson/PathWorks/blob/main/LICENSE) | [PathWorks](https://github.com/RuiNelson/PathWorks) |
-| **swift-log** | Logging (SwiftPM dependency) | [Apache License 2.0](https://github.com/apple/swift-log/blob/main/LICENSE.txt) | [apple/swift-log](https://github.com/apple/swift-log) |
 
 ### Use in commercial closed-source software
 
@@ -448,7 +473,7 @@ In practice, that means you may:
 
 You remain responsible for meeting each license’s **attribution and notice** requirements. Typical obligations when you distribute a binary that includes this software:
 
-- **Apache 2.0** (SwiftSFTP, OpenSSL, swift-log): include a copy of the license; retain copyright and attribution notices; if you modify the licensed work, state that you changed it; if a `NOTICE` file is present, include its attribution notices as required by the license
+- **Apache 2.0** (SwiftSFTP, OpenSSL): include a copy of the license; retain copyright and attribution notices; if you modify the licensed work, state that you changed it; if a `NOTICE` file is present, include its attribution notices as required by the license
 - **BSD-3-Clause** (libssh2): retain the copyright notice, conditions, and disclaimer in source redistributions; reproduce them in documentation and/or other materials provided with binary redistributions; do not use the copyright holders’ names to endorse your product without permission
 - **MIT** (PathWorks): include the copyright notice and permission notice in all copies or substantial portions of the software
 

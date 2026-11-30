@@ -4,158 +4,247 @@ import Testing
 
 @Suite("SFTPClient: Init, Host Keys & Auth", .serialized)
 struct SFTPClientHostkeyAndAuth {
-    // MARK: - Init Validation
+    // MARK: - Preflight Configuration Check
 
-    @Test("rejects empty hostname")
+    @Test("preflight accepts a valid configuration without connecting")
+    func preflightAcceptsValidConfiguration() throws {
+        // Port 1 has no server: the check would fail if it connected.
+        try SFTPClient.preflightConfigurationCheck(
+            TCPLocation(hostname: "localhost", port: 1),
+            authentication: UserAuthentication(name: "x", auth: .password("x"))
+        )
+    }
+
+    @Test("preflight is available through the protocol")
+    func preflightThroughProtocol() throws {
+        func check<Client: SFTPClientProtocol>(_: Client.Type) throws(SFTPClientInvalidConfig) {
+            try Client.preflightConfigurationCheck(
+                TCPLocation(hostname: "localhost", port: 1),
+                hostKeyAcceptance: .acceptAny,
+                authentication: UserAuthentication(name: "x", auth: .password("x"))
+            )
+        }
+        try check(SFTPClient.self)
+    }
+
+    @Test("preflight rejects empty hostname")
     func rejectsEmptyHostname() {
         #expect(throws: SFTPClientInvalidConfig.self) {
-            try makeClient(
-                user: "x",
-                auth: UserAuthentication(name: "x", auth: .password("x")),
-                hostname: "",
-                timeout: nil
+            try SFTPClient.preflightConfigurationCheck(
+                TCPLocation(hostname: ""),
+                authentication: UserAuthentication(name: "x", auth: .password("x"))
             )
         }
     }
 
-    @Test("rejects port zero")
+    @Test("preflight rejects port zero")
     func rejectsPortZero() {
         #expect(throws: SFTPClientInvalidConfig.self) {
-            try SFTPClient(
-                openSocketIn: TCPLocation(hostname: "localhost", port: 0),
+            try SFTPClient.preflightConfigurationCheck(
+                TCPLocation(hostname: "localhost", port: 0),
                 hostKeyAcceptance: .acceptAny,
                 authentication: UserAuthentication(name: "x", auth: .password("x"))
             )
         }
     }
 
-    @Test("rejects negative port")
+    @Test("preflight rejects negative port")
     func rejectsNegativePort() {
         #expect(throws: SFTPClientInvalidConfig.self) {
-            try SFTPClient(
-                openSocketIn: TCPLocation(hostname: "localhost", port: -1),
+            try SFTPClient.preflightConfigurationCheck(
+                TCPLocation(hostname: "localhost", port: -1),
                 hostKeyAcceptance: .acceptAny,
                 authentication: UserAuthentication(name: "x", auth: .password("x"))
             )
         }
     }
 
-    @Test("rejects negative timeout")
-    func rejectsNegativeTimeout() {
-        #expect(throws: SFTPClientInvalidConfig.self) {
-            try makeClient(
-                auth: UserAuthentication(name: "x", auth: .password("x")),
-                timeout: -1
-            )
-        }
-    }
-
-    @Test("rejects zero timeout")
-    func rejectsZeroTimeout() {
-        #expect(throws: SFTPClientInvalidConfig.self) {
-            try makeClient(
-                auth: UserAuthentication(name: "x", auth: .password("x")),
-                timeout: 0
-            )
-        }
-    }
-
-    @Test("infinite operations timeout is accepted as no timeout")
-    func infiniteTimeoutAccepted() throws {
-        let client = try makeClient(
-            auth: UserAuthentication(name: "x", auth: .password("x")),
-            timeout: .infinity
-        )
-        #expect(!client.closed)
-        #expect(client.timeout == .infinity)
-    }
-
-    @Test("rejects empty username")
+    @Test("preflight rejects empty username")
     func rejectsEmptyUsername() {
         #expect(throws: SFTPClientInvalidConfig.self) {
-            try makeClient(
-                user: "",
-                auth: UserAuthentication(name: "", auth: .password("pass")),
-                timeout: nil
+            try SFTPClient.preflightConfigurationCheck(
+                TCPLocation(hostname: "localhost"),
+                authentication: UserAuthentication(name: "", auth: .password("pass"))
             )
         }
     }
 
-    @Test("rejects empty password")
+    @Test("preflight rejects empty password")
     func rejectsEmptyPassword() {
         #expect(throws: SFTPClientInvalidConfig.self) {
-            try makeClient(
-                user: "x",
-                auth: UserAuthentication(name: "x", auth: .password("")),
-                timeout: nil
+            try SFTPClient.preflightConfigurationCheck(
+                TCPLocation(hostname: "localhost"),
+                authentication: UserAuthentication(name: "x", auth: .password(""))
             )
         }
     }
 
-    @Test("rejects missing private key file")
-    func rejectsMissingKeyFile() {
+    @Test("preflight rejects malformed host keys")
+    func rejectsMalformedHostKeys() {
         #expect(throws: SFTPClientInvalidConfig.self) {
-            try makeClient(
-                user: "x",
-                auth: UserAuthentication(
-                    name: "x",
-                    auth: .privateKeys(.init(URL(fileURLWithPath: "/nonexistent/key")))
-                ),
-                timeout: nil
+            try SFTPClient.preflightConfigurationCheck(
+                TCPLocation(hostname: "localhost"),
+                hostKeyAcceptance: .loadKnownHostsString("not a host key"),
+                authentication: UserAuthentication(name: "x", auth: .password("x"))
             )
         }
+    }
+
+    @Test("the initializer runs the preflight checks before connecting")
+    func initRejectsInvalidConfiguration() async {
+        await #expect(throws: SFTPClientInvalidConfig.self) {
+            try await SFTPClient(
+                TCPLocation(hostname: "localhost", port: 0),
+                authentication: UserAuthentication(name: "x", auth: .password("x"))
+            )
+        }
+    }
+
+    // MARK: - Init Timeouts
+
+    #if os(macOS) || os(Linux) || os(FreeBSD) || os(Windows)
+        @Test("a negative, zero, or NaN operations timeout stops the process")
+        func rejectsInvalidOperationsTimeout() async {
+            await #expect(processExitsWith: .failure) {
+                _ = try? await SFTPClient(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    authentication: UserAuthentication(name: "x", auth: .password("x")),
+                    operationsTimeOut: -1
+                )
+            }
+            await #expect(processExitsWith: .failure) {
+                _ = try? await SFTPClient(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    authentication: UserAuthentication(name: "x", auth: .password("x")),
+                    operationsTimeOut: 0
+                )
+            }
+            await #expect(processExitsWith: .failure) {
+                _ = try? await SFTPClient(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    authentication: UserAuthentication(name: "x", auth: .password("x")),
+                    operationsTimeOut: .nan
+                )
+            }
+        }
+
+        @Test("a non-positive login timeout or timeout setting stops the process")
+        func rejectsInvalidTimeouts() async {
+            await #expect(processExitsWith: .failure) {
+                _ = try? await SFTPClient(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    authentication: UserAuthentication(name: "x", auth: .password("x")),
+                    loginTimeOut: 0
+                )
+            }
+            await #expect(processExitsWith: .failure) {
+                let client = try? await makeClient()
+                client?.timeout = -1
+            }
+            await #expect(processExitsWith: .failure) {
+                let client = try? await makeClient()
+                client?.teardownGracePeriod = .nan
+            }
+        }
+    #endif
+
+    @Test("infinite operations timeout is accepted as no timeout")
+    func infiniteTimeoutAccepted() async throws {
+        let client = try await loginWithRetry {
+            try await makeClient(timeout: .infinity)
+        }
+        defer { try? await client.close() }
+        #expect(!client.closed)
+        #expect(client.timeout == .infinity)
     }
 
     @Test("nil timeout is accepted")
-    func nilTimeoutAccepted() throws {
-        let client = try makeClient(
-            auth: UserAuthentication(name: "x", auth: .password("x")),
-            timeout: nil
-        )
+    func nilTimeoutAccepted() async throws {
+        let client = try await loginWithRetry {
+            try await makeClient(timeout: nil)
+        }
+        defer { try? await client.close() }
         #expect(!client.closed)
         #expect(client.timeout == .infinity)
+    }
+
+    @Test("the operations timeout applies after login")
+    func operationsTimeoutAppliesAfterLogin() async throws {
+        let client = try await loginWithRetry {
+            try await makeClient(loginTimeout: 20.0, timeout: 7.0)
+        }
+        defer { try? await client.close() }
+        #expect(client.timeout == 7.0)
+    }
+
+    @Test("a failed login throws from the initializer")
+    func failedLoginThrowsFromInit() async {
+        // Nothing listens on port 1.
+        await #expect(throws: (any Error).self) {
+            try await SFTPClient(
+                TCPLocation(hostname: "127.0.0.1", port: 1),
+                authentication: UserAuthentication(name: "x", auth: .password("x")),
+                loginTimeOut: 5
+            )
+        }
     }
 
     // MARK: - getServerHostKey
 
-    @Test("getServerHostKey returns shorthand form")
-    func getServerHostKeyShorthand() async throws {
-        let key = try await retryingTransientConnectionFailure {
-            try await SFTPClient.getServerHostKey(
-                openSocketIn: TCPLocation(hostname: TS.hostname, port: TS.port),
-                timeOut: 10.0,
-                shortHandForm: true
-            )
-        }
-        let parts = key.split(separator: " ")
-        #expect(parts.count == 2)
-        #expect(parts.allSatisfy { !$0.isEmpty })
-    }
-
-    @Test("getServerHostKey returns known-hosts line form")
+    @Test("getServerHostKey returns a known-hosts line")
     func getServerHostKeyKnownHostsLine() async throws {
+        let location = TCPLocation(hostname: TS.hostname, port: TS.port)
         let key = try await retryingTransientConnectionFailure {
-            try await SFTPClient.getServerHostKey(
-                openSocketIn: TCPLocation(hostname: TS.hostname, port: TS.port),
-                timeOut: 10.0,
-                shortHandForm: false
-            )
+            try await SFTPClient.getServerHostKey(location, timeOut: 10.0)
         }
         #expect(key.hasPrefix("\(TS.host) "))
+        #expect(key.hasPrefix("\(location.knownHostsFormat) "))
         let parts = key.split(separator: " ")
         #expect(parts.count == 3)
+        #expect(parts.allSatisfy { !$0.isEmpty })
+        #expect(key.isValid_HostKey)
     }
 
-    @Test("getServerHostKey rejects invalid timeout")
-    func getServerHostKeyInvalidTimeout() async {
-        await #expect(throws: SFTPClientInvalidConfig.self) {
-            try await SFTPClient.getServerHostKey(
-                openSocketIn: TCPLocation(hostname: TS.hostname, port: TS.port),
-                timeOut: -1,
-                shortHandForm: true
-            )
+    @Test("getServerPublicKey returns the key getServerHostKey reports")
+    func getServerPublicKeyMatchesHostKey() async throws {
+        let location = TCPLocation(hostname: TS.hostname, port: TS.port)
+        let line = try await retryingTransientConnectionFailure {
+            try await SFTPClient.getServerHostKey(location, timeOut: 10.0)
         }
+        let key = try await retryingTransientConnectionFailure {
+            try await SFTPClient.getServerPublicKey(location, timeOut: 10.0)
+        }
+        let swarmKey = try await retryingTransientConnectionFailure {
+            try await SFTPSwarm.getServerPublicKey(location, timeOut: 10.0)
+        }
+        let keyFields = line.split(separator: " ").dropFirst().joined(separator: " ")
+        #expect(try key == PublicKey(string: keyFields))
+        #expect(try key.encode(format: .openSSH) == keyFields)
+        #expect(swarmKey == key)
+        #expect(key.validForSSHAuth)
     }
+
+    #if os(macOS) || os(Linux) || os(FreeBSD) || os(Windows)
+        @Test("getServerPublicKey with a negative timeout stops the process")
+        func getServerPublicKeyInvalidTimeout() async {
+            await #expect(processExitsWith: .failure) {
+                _ = try? await SFTPClient.getServerPublicKey(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    timeOut: -1
+                )
+            }
+        }
+
+        @Test("getServerHostKey with a negative timeout stops the process")
+        func getServerHostKeyInvalidTimeout() async {
+            await #expect(processExitsWith: .failure) {
+                _ = try? await SFTPClient.getServerHostKey(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    timeOut: -1
+                )
+            }
+        }
+    #endif
 
     // MARK: - Host Key Acceptance Modes
 
@@ -166,66 +255,64 @@ struct SFTPClientHostkeyAndAuth {
         }
     }
 
-    @Test("shortHandAcceptedKeys accepts matching key")
-    func shortHandAcceptedKeysAccepts() async throws {
-        let shortKey = try await retryingTransientConnectionFailure {
-            try await SFTPClient.getServerHostKey(
-                openSocketIn: TCPLocation(hostname: TS.hostname, port: TS.port),
-                timeOut: 10.0,
-                shortHandForm: true
-            )
+    @Test("knownHostsFormat turns a stored algorithm-and-key pair into an accepted line")
+    func knownHostsFormatMigratesStoredKey() async throws {
+        let location = TCPLocation(hostname: TS.hostname, port: TS.port)
+        let knownHostsLine = try await retryingTransientConnectionFailure {
+            try await SFTPClient.getServerHostKey(location, timeOut: 10.0)
         }
+        // What a 3.x program stored from `getServerHostKey(shortHandForm: true)`.
+        let storedKey = knownHostsLine.split(separator: " ").dropFirst().joined(separator: " ")
+        let migratedLine = "\(location.knownHostsFormat) \(storedKey)"
+        #expect(migratedLine.isValid_HostKey)
 
-        let client = try await loginWithRetry(timeOut: 10.0) {
-            try makeClient(hostKeyAcceptance: .shortHandAcceptedKeys([shortKey]))
+        let client = try await loginWithRetry {
+            try await makeClient(hostKeyAcceptance: .loadKnownHostsString(migratedLine))
         }
         #expect(!client.closed)
         try await client.close()
     }
 
-    @Test("loadFromFileString accepts known-hosts line")
-    func loadFromFileStringAccepts() async throws {
+    @Test("loadKnownHostsString accepts known-hosts line")
+    func loadKnownHostsStringAccepts() async throws {
         let knownHostsLine = try await retryingTransientConnectionFailure {
             try await SFTPClient.getServerHostKey(
-                openSocketIn: TCPLocation(hostname: TS.hostname, port: TS.port),
-                timeOut: 10.0,
-                shortHandForm: false
+                TCPLocation(hostname: TS.hostname, port: TS.port),
+                timeOut: 10.0
             )
         }
 
-        let client = try await loginWithRetry(timeOut: 10.0) {
-            try makeClient(hostKeyAcceptance: .loadFromFileString(file: knownHostsLine))
+        let client = try await loginWithRetry {
+            try await makeClient(hostKeyAcceptance: .loadKnownHostsString(knownHostsLine))
         }
         #expect(!client.closed)
         try await client.close()
     }
 
-    @Test("loadFromFileString splits CRLF line endings")
-    func loadFromFileStringSplitsCRLF() async throws {
+    @Test("loadKnownHostsString splits CRLF line endings")
+    func loadKnownHostsStringSplitsCRLF() async throws {
         let knownHostsLine = try await retryingTransientConnectionFailure {
             try await SFTPClient.getServerHostKey(
-                openSocketIn: TCPLocation(hostname: TS.hostname, port: TS.port),
-                timeOut: 10.0,
-                shortHandForm: false
+                TCPLocation(hostname: TS.hostname, port: TS.port),
+                timeOut: 10.0
             )
         }
 
         // The matching entry sits on the second line, so it is only found when CRLF splits into lines.
         let content = "# accepted hosts\r\n\(knownHostsLine)\r\n"
-        let client = try await loginWithRetry(timeOut: 10.0) {
-            try makeClient(hostKeyAcceptance: .loadFromFileString(file: content))
+        let client = try await loginWithRetry {
+            try await makeClient(hostKeyAcceptance: .loadKnownHostsString(content))
         }
         #expect(!client.closed)
         try await client.close()
     }
 
-    @Test("loadFromFile accepts known_hosts file")
-    func loadFromFileAccepts() async throws {
+    @Test("loadKnownHostsFile accepts known_hosts file")
+    func loadKnownHostsFileAccepts() async throws {
         let knownHostsLine = try await retryingTransientConnectionFailure {
             try await SFTPClient.getServerHostKey(
-                openSocketIn: TCPLocation(hostname: TS.hostname, port: TS.port),
-                timeOut: 10.0,
-                shortHandForm: false
+                TCPLocation(hostname: TS.hostname, port: TS.port),
+                timeOut: 10.0
             )
         }
 
@@ -234,34 +321,110 @@ struct SFTPClientHostkeyAndAuth {
         try knownHostsLine.write(to: tmpFile, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: tmpFile) }
 
-        let client = try await loginWithRetry(timeOut: 10.0) {
-            try makeClient(hostKeyAcceptance: .loadFromFile(file: tmpFile))
+        let client = try await loginWithRetry {
+            try await makeClient(hostKeyAcceptance: .loadKnownHostsFile(tmpFile))
         }
         #expect(!client.closed)
         try await client.close()
     }
 
-    @Test("shortHandAcceptedKeys rejects a non-matching key")
-    func shortHandAcceptedKeysRejectsWrongKey() async throws {
+    @Test("loadKnownHostsString rejects a non-matching key")
+    func loadKnownHostsStringRejectsWrongKey() async throws {
         let wrongKey = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair().publicKey.encode(format: .openSSH)
+        let wrongLine = "\(TCPLocation(hostname: TS.hostname, port: TS.port).knownHostsFormat) \(wrongKey)"
 
-        try await expectLoginRejects(HostKeyVerificationError.keyMismatch, timeOut: 10.0) {
-            try makeClient(hostKeyAcceptance: .shortHandAcceptedKeys([wrongKey]))
+        try await expectLoginRejects(HostKeyVerificationError.keyMismatch) {
+            try await makeClient(hostKeyAcceptance: .loadKnownHostsString(wrongLine))
         }
     }
 
-    @Test("loadFromFileString rejects a key stored for another host")
-    func loadFromFileStringRejectsUnknownHost() async throws {
-        let shortKey = try await retryingTransientConnectionFailure {
+    @Test("loadKnownHostsString rejects a key stored for another host")
+    func loadKnownHostsStringRejectsUnknownHost() async throws {
+        let knownHostsLine = try await retryingTransientConnectionFailure {
             try await SFTPClient.getServerHostKey(
-                openSocketIn: TCPLocation(hostname: TS.hostname, port: TS.port),
-                timeOut: 10.0,
-                shortHandForm: true
+                TCPLocation(hostname: TS.hostname, port: TS.port),
+                timeOut: 10.0
             )
         }
+        let shortKey = knownHostsLine.split(separator: " ").dropFirst().joined(separator: " ")
 
-        try await expectLoginRejects(HostKeyVerificationError.unknownHostKey, timeOut: 10.0) {
-            try makeClient(hostKeyAcceptance: .loadFromFileString(file: "other-host.example.com \(shortKey)"))
+        try await expectLoginRejects(HostKeyVerificationError.unknownHostKey) {
+            try await makeClient(hostKeyAcceptance: .loadKnownHostsString("other-host.example.com \(shortKey)"))
+        }
+    }
+
+    @Test("publicKey and publicKeys accept the server's key")
+    func publicKeyAccepts() async throws {
+        let serverKey = try await retryingTransientConnectionFailure {
+            try await SFTPClient.getServerPublicKey(TCPLocation(hostname: TS.hostname, port: TS.port), timeOut: 10.0)
+        }
+        let otherKey = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair().publicKey
+
+        for acceptance in [HostKeyAcceptance.publicKey(serverKey), .publicKeys([otherKey, serverKey])] {
+            let client = try await loginWithRetry {
+                try await makeClient(hostKeyAcceptance: acceptance)
+            }
+            #expect(!client.closed)
+            try await client.close()
+        }
+    }
+
+    @Test("publicKey and publicKeys reject another key")
+    func publicKeyRejectsWrongKey() async throws {
+        let otherKey = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair().publicKey
+        let anotherKey = try AsymmetricCryptography.ECDSA.P256.generateKeyPair().publicKey
+
+        try await expectLoginRejects(HostKeyVerificationError.keyMismatch) {
+            try await makeClient(hostKeyAcceptance: .publicKey(otherKey))
+        }
+        try await expectLoginRejects(HostKeyVerificationError.keyMismatch) {
+            try await makeClient(hostKeyAcceptance: .publicKeys([otherKey, anotherKey]))
+        }
+    }
+
+    @Test("preflight rejects a public key of an algorithm OpenSSH does not define")
+    func preflightRejectsNonSSHPublicKey() throws {
+        let ed448Key = try AsymmetricCryptography.EdDSA.Ed448.generateKeyPair().publicKey
+        let ed25519Key = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair().publicKey
+
+        for acceptance in [HostKeyAcceptance.publicKey(ed448Key), .publicKeys([ed25519Key, ed448Key])] {
+            let error = #expect(throws: SFTPClientInvalidConfig.self) {
+                try SFTPClient.preflightConfigurationCheck(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    hostKeyAcceptance: acceptance,
+                    authentication: UserAuthentication(name: "x", auth: .password("x"))
+                )
+            }
+            guard case let .invalidHostKeyFormat(underlying) = error else {
+                Issue.record("Expected invalidHostKeyFormat, got \(String(describing: error))")
+                continue
+            }
+            #expect(underlying as? AsymmetricCryptographyError == .unsupportedPublicKeyFormat(
+                .openSSH,
+                AsymmetricCryptography.EdDSA.Ed448.self
+            ))
+        }
+    }
+
+    #if os(macOS) || os(Linux) || os(FreeBSD) || os(Windows)
+        @Test("an empty publicKeys list stops the process")
+        func emptyPublicKeysStops() async {
+            await #expect(processExitsWith: .failure) {
+                try? SFTPClient.preflightConfigurationCheck(
+                    TCPLocation(hostname: "localhost", port: 1),
+                    hostKeyAcceptance: .publicKeys([]),
+                    authentication: UserAuthentication(name: "x", auth: .password("x"))
+                )
+            }
+        }
+    #endif
+
+    @Test("publicKey acceptance survives a Codable round trip")
+    func publicKeyAcceptanceCodable() throws {
+        let key = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair().publicKey
+        for acceptance in [HostKeyAcceptance.publicKey(key), .publicKeys([key])] {
+            let data = try JSONEncoder().encode(acceptance)
+            #expect(try JSONDecoder().decode(HostKeyAcceptance.self, from: data) == acceptance)
         }
     }
 
@@ -274,15 +437,21 @@ struct SFTPClientHostkeyAndAuth {
         }
     }
 
-    @Test("login rejects wrong password")
+    @Test("login rejects wrong password with UserAuthenticationError.rejected")
     func loginRejectsWrongPassword() async throws {
         try await withClient { _ in
-            let badClient = try makeClient(
-                auth: UserAuthentication(name: TS.testUser, auth: .password("wrong-password"))
-            )
-            await #expect(throws: (any Error).self) {
-                try await badClient.login(timeOut: 10.0)
+            let error = await #expect(throws: UserAuthenticationError.self) {
+                try await loginWithRetry {
+                    try await makeClient(
+                        auth: UserAuthentication(name: TS.testUser, auth: .password("wrong-password"))
+                    )
+                }
             }
+            guard case let .rejected(underlying) = error else {
+                Issue.record("expected .rejected, got \(String(describing: error))")
+                return
+            }
+            #expect(underlying is LibSSH2Error)
         }
     }
 
@@ -292,10 +461,10 @@ struct SFTPClientHostkeyAndAuth {
         guard FileManager.default.fileExists(atPath: keyPath.path) else { return }
 
         try await withClient { _ in
-            let client = try await loginWithRetry(timeOut: 10.0) {
-                try makeClient(
+            let client = try await loginWithRetry {
+                try await makeClient(
                     user: "charmander",
-                    auth: UserAuthentication(name: "charmander", auth: .privateKeys(.init(keyPath)))
+                    auth: UserAuthentication(name: "charmander", auth: .privateKey(PrivateKey(file: keyPath)))
                 )
             }
             #expect(!client.closed)
@@ -309,10 +478,10 @@ struct SFTPClientHostkeyAndAuth {
         guard let keyData = try? String(contentsOfFile: keyPath, encoding: .utf8) else { return }
 
         try await withClient { _ in
-            let client = try await loginWithRetry(timeOut: 10.0) {
-                try makeClient(
+            let client = try await loginWithRetry {
+                try await makeClient(
                     user: "charmander",
-                    auth: UserAuthentication(name: "charmander", auth: .privateKeys(.init(keyData)))
+                    auth: UserAuthentication(name: "charmander", auth: .privateKey(PrivateKey(string: keyData)))
                 )
             }
             #expect(!client.closed)
@@ -326,12 +495,12 @@ struct SFTPClientHostkeyAndAuth {
         guard FileManager.default.fileExists(atPath: keyPath.path) else { return }
 
         try await withClient { _ in
-            let client = try await loginWithRetry(timeOut: 10.0) {
-                try makeClient(
+            let client = try await loginWithRetry {
+                try await makeClient(
                     user: "charmander",
                     auth: UserAuthentication(
                         name: "charmander",
-                        auth: .privateKeys(.init(keyPath, passphrase: TS.keyPassphrase))
+                        auth: .privateKey(PrivateKey(file: keyPath, passphrase: TS.keyPassphrase))
                     )
                 )
             }
@@ -346,12 +515,12 @@ struct SFTPClientHostkeyAndAuth {
         guard let keyData = try? String(contentsOfFile: keyPath, encoding: .utf8) else { return }
 
         try await withClient { _ in
-            let client = try await loginWithRetry(timeOut: 10.0) {
-                try makeClient(
+            let client = try await loginWithRetry {
+                try await makeClient(
                     user: "charmander",
                     auth: UserAuthentication(
                         name: "charmander",
-                        auth: .privateKeys(.init(keyData, passphrase: TS.keyPassphrase))
+                        auth: .privateKey(PrivateKey(string: keyData, passphrase: TS.keyPassphrase))
                     )
                 )
             }
@@ -360,23 +529,13 @@ struct SFTPClientHostkeyAndAuth {
         }
     }
 
-    @Test("encrypted private key login rejects wrong passphrase")
-    func encryptedPrivateKeyLoginRejectsWrongPassphrase() async throws {
+    @Test("encrypted private key rejects a wrong passphrase before connecting")
+    func encryptedPrivateKeyRejectsWrongPassphrase() {
         let keyPath = URL(fileURLWithPath: "\(TS.keyPairsRoot)/rsa-private-pkcs8-encrypted")
         guard FileManager.default.fileExists(atPath: keyPath.path) else { return }
 
-        try await withClient { _ in
-            let client = try makeClient(
-                user: "charmander",
-                auth: UserAuthentication(
-                    name: "charmander",
-                    auth: .privateKeys(.init(keyPath, passphrase: "wrong-passphrase"))
-                )
-            )
-            await #expect(throws: (any Error).self) {
-                try await client.login(timeOut: 10.0)
-            }
-            try? await client.close()
+        #expect(throws: AsymmetricCryptographyError.incorrectPassphrase) {
+            try PrivateKey(file: keyPath, passphrase: "wrong-passphrase")
         }
     }
 
@@ -390,17 +549,13 @@ struct SFTPClientHostkeyAndAuth {
               FileManager.default.fileExists(atPath: p256.path) else { return }
 
         // Put the authorized RSA key last in the user list so success requires more than "always try the first key".
-        let set = PrivateKeySet(files: [
-            PrivateKeyFile(file: ed25519),
-            PrivateKeyFile(file: p256),
-            PrivateKeyFile(file: rsa),
-        ])
+        let keys = try [ed25519, p256, rsa].map { try PrivateKey(file: $0) }
 
         try await withClient { _ in
-            let client = try await loginWithRetry(timeOut: 10.0) {
-                try makeClient(
+            let client = try await loginWithRetry {
+                try await makeClient(
                     user: "charmander",
-                    auth: UserAuthentication(name: "charmander", auth: .privateKeys(set))
+                    auth: UserAuthentication(name: "charmander", auth: .privateKeys(keys))
                 )
             }
             #expect(!client.closed)
@@ -415,46 +570,43 @@ struct SFTPClientHostkeyAndAuth {
         guard FileManager.default.fileExists(atPath: ed25519.path),
               FileManager.default.fileExists(atPath: p256.path) else { return }
 
-        let set = PrivateKeySet(files: [
-            PrivateKeyFile(file: ed25519),
-            PrivateKeyFile(file: p256),
-        ])
+        let keys = try [ed25519, p256].map { try PrivateKey(file: $0) }
 
         try await withClient { _ in
-            let client = try makeClient(
-                user: "charmander",
-                auth: UserAuthentication(name: "charmander", auth: .privateKeys(set))
-            )
             await #expect(throws: (any Error).self) {
-                try await client.login(timeOut: 10.0)
+                try await makeClient(
+                    user: "charmander",
+                    auth: UserAuthentication(name: "charmander", auth: .privateKeys(keys))
+                )
             }
-            try? await client.close()
         }
     }
 
     // MARK: - Forking
 
-    @Test("fork without login creates an independent disconnected client")
-    func forkWithoutLoginCreatesDisconnectedClient() async throws {
-        let client = try makeClient(timeout: 7.0)
+    @Test("fork creates an independent logged-in client with the same timeouts")
+    func forkCreatesLoggedInClient() async throws {
+        let client = try await loginWithRetry {
+            try await makeClient(timeout: 7.0)
+        }
+        defer { try? await client.close() }
         let protocolClient: any SFTPClientProtocol = client
-        let fork = try await protocolClient.fork(loggedIn: false)
+        let fork = try await retryingTransientConnectionFailure {
+            try await protocolClient.fork()
+        }
 
         #expect(fork.id != client.id)
         #expect(fork.timeout == 7.0)
-        await #expect(throws: NotLoggedIn.self) {
-            _ = try await fork.currentWorkingDirectory
-        }
+        #expect(try await fork.currentWorkingDirectory == TS.testHome)
 
         try await fork.close()
-        try await client.close()
     }
 
     @Test("logged-in fork remains usable after closing its source client")
     func loggedInForkIsIndependent() async throws {
         try await withClient { client in
             let fork = try await retryingTransientConnectionFailure {
-                try await client.fork(loggedIn: true)
+                try await client.fork()
             }
             do {
                 #expect(fork.id != client.id)
@@ -471,15 +623,23 @@ struct SFTPClientHostkeyAndAuth {
 
     @Test("fork preserves host key acceptance policy")
     func forkPreservesHostKeyAcceptancePolicy() async throws {
-        let wrongKey = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair().publicKey.encode(format: .openSSH)
-        let client = try makeClient(
-            hostKeyAcceptance: .shortHandAcceptedKeys([wrongKey])
-        )
-
-        try await expectRejects(HostKeyVerificationError.keyMismatch) {
-            _ = try await client.fork(loggedIn: true)
+        let knownHostsLine = try await retryingTransientConnectionFailure {
+            try await SFTPClient.getServerHostKey(
+                TCPLocation(hostname: TS.hostname, port: TS.port),
+                timeOut: 10.0
+            )
         }
-        try? await client.close()
+        let client = try await loginWithRetry {
+            try await makeClient(hostKeyAcceptance: .loadKnownHostsString(knownHostsLine))
+        }
+        defer { try? await client.close() }
+        #expect(client.hostKeyAcceptance == .loadKnownHostsString(knownHostsLine))
+
+        let fork = try await retryingTransientConnectionFailure {
+            try await client.fork()
+        }
+        defer { try? await fork.close() }
+        #expect(fork.hostKeyAcceptance == client.hostKeyAcceptance)
     }
 
     // MARK: - Lifecycle
@@ -502,73 +662,45 @@ struct SFTPClientHostkeyAndAuth {
         }
     }
 
-    @Test("fork throws AlreadyClosed after close")
-    func forkThrowsAlreadyClosed() async throws {
-        let client = try makeClient()
+    @Test("fork after close is reported and throws")
+    func forkAfterCloseIsReported() async throws {
+        let client = try await makeLoggedInClient()
         try await client.close()
 
-        await #expect(throws: AlreadyClosed.self) {
-            _ = try await client.fork(loggedIn: false)
+        await expectMisuse(.clientUsedAfterClosing) {
+            try await client.fork()
         }
     }
 
-    @Test("operations throw AlreadyClosed after close")
-    func operationsThrowAlreadyClosed() async throws {
+    @Test("operations after close are reported and throw")
+    func operationsAfterCloseAreReported() async throws {
         try await withClient { client in
             try await client.close()
 
-            await #expect(throws: AlreadyClosed.self) {
-                _ = try await client.currentWorkingDirectory
+            await expectMisuse(.clientUsedAfterClosing) {
+                try await client.currentWorkingDirectory
             }
-            await #expect(throws: AlreadyClosed.self) {
-                try await client.contentsOfDirectory(path: ".", recursive: false)
+            await expectMisuse(.clientUsedAfterClosing) {
+                try await client.listDirectory(path: ".", recursive: false)
             }
-            await #expect(throws: AlreadyClosed.self) {
-                _ = try await client.stat(path: ".", followLink: false)
+            await expectMisuse(.clientUsedAfterClosing) {
+                try await client.stat(path: ".", followLink: false)
             }
-            await #expect(throws: AlreadyClosed.self) {
-                try await client.createDirectory(path: uniqueRemotePath(), makePath: true, mode: .serverDefault)
-            }
-            await #expect(throws: AlreadyClosed.self) {
-                try await client.deleteFile(path: uniqueRemotePath())
-            }
-            await #expect(throws: AlreadyClosed.self) {
-                try await client.rename(from: "a", to: "b")
-            }
-            await #expect(throws: AlreadyClosed.self) {
+            await expectMisuse(.clientUsedAfterClosing) {
                 try await client.followLink(path: ".")
             }
-            await #expect(throws: AlreadyClosed.self) {
+            await expectMisuse(.clientUsedAfterClosing) {
                 try await client.openFile(.read, path: ".")
             }
-        }
-    }
-
-    @Test("operations throw NotLoggedIn before login")
-    func operationsThrowNotLoggedInBeforeLogin() async throws {
-        try await withClient { _ in
-            let client = try makeClient(
-                auth: UserAuthentication(name: "x", auth: .password("x")),
-                timeout: nil
-            )
-            #expect(!client.closed)
-
-            await #expect(throws: NotLoggedIn.self) {
-                _ = try await client.currentWorkingDirectory
-            }
-            await #expect(throws: NotLoggedIn.self) {
-                try await client.contentsOfDirectory(path: ".", recursive: false)
-            }
-            await #expect(throws: NotLoggedIn.self) {
-                _ = try await client.stat(path: ".", followLink: false)
-            }
-            await #expect(throws: NotLoggedIn.self) {
+            await expectMisuse(.clientUsedAfterClosing) {
                 try await client.createDirectory(path: uniqueRemotePath(), makePath: true, mode: .serverDefault)
             }
-            await #expect(throws: NotLoggedIn.self) {
+            await expectMisuse(.clientUsedAfterClosing) {
                 try await client.deleteFile(path: uniqueRemotePath())
             }
-            try await client.close()
+            await expectMisuse(.clientUsedAfterClosing) {
+                try await client.rename(from: "a", to: "b")
+            }
         }
     }
 
@@ -600,19 +732,18 @@ struct SFTPClientHostkeyAndAuth {
         }
     }
 
-    @Test("keepalive rejects invalid intervals")
-    func keepAliveRejectsInvalidIntervals() async throws {
-        let client = try makeClient(
-            auth: UserAuthentication(name: "x", auth: .password("x")),
-            timeout: nil
+    #if os(macOS) || os(Linux) || os(FreeBSD) || os(Windows)
+        @Test(
+            "a keepalive interval that is not positive and finite stops the process",
+            arguments: [0, -1, .infinity, .nan]
         )
-
-        for interval in [0, -1, .infinity, .nan] {
-            await #expect(throws: SFTPClientInvalidConfig.self) {
-                try await client.setKeepAlive(every: interval)
+        func keepAliveRejectsInvalidIntervals(interval: TimeInterval) async {
+            await #expect(processExitsWith: .failure) { [interval] in
+                let client = try? await makeClient()
+                try? await client?.setKeepAlive(every: interval)
             }
         }
-    }
+    #endif
 
     @Test("keepalive loop reports a later send failure once")
     func keepAliveLoopReportsLaterFailureOnce() async {
@@ -654,15 +785,11 @@ struct SFTPClientHostkeyAndAuth {
     }
 
     @Test("client id is unique")
-    func clientIDIsUnique() throws {
-        let c1 = try makeClient(
-            auth: UserAuthentication(name: "x", auth: .password("x")),
-            timeout: nil
-        )
-        let c2 = try makeClient(
-            auth: UserAuthentication(name: "x", auth: .password("x")),
-            timeout: nil
-        )
+    func clientIDIsUnique() async throws {
+        let c1 = try await makeLoggedInClient()
+        defer { try? await c1.close() }
+        let c2 = try await makeLoggedInClient()
+        defer { try? await c2.close() }
         #expect(c1.id != c2.id)
     }
 }
