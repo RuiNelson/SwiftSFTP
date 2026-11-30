@@ -198,11 +198,18 @@ today.
 ### SSH cipher
 
 libssh2 asks for ChaCha20-Poly1305 first, then the AES ciphers, and a server that supports it, OpenSSH among them,
-picks it. libssh2 computes ChaCha20-Poly1305 with its own portable C code, at a few hundred MB/s. The AES ciphers go
-through OpenSSL, which uses the CPU's AES instructions in the builds with assembly (64-bit Arm and x86-64 on Apple
-platforms, Linux and Android), where it is several times faster than portable C: a 256 MiB transfer to a local server ran at about 600 MiB/s
-with AES-GCM against about 520 MiB/s with ChaCha20-Poly1305, and a build with portable C managed 150 to 200 MiB/s with
-AES. Ask for AES-GCM on those destinations:
+picks it. Whether that is the fastest choice depends on the platform the client is built for:
+
+| Cipher | Apple Arm64 | Apple x86-64 | Linux Arm64 | Linux x86-64 | Android Arm64 | Android x86-64 | Windows (any arch) | Arm 32-bit | x86 32-bit |
+|--------|-------------|--------------|-------------|--------------|---------------|----------------|---------|------------|------------|
+| ChaCha20-Poly1305 | Portable C | Portable C | Portable C | Portable C | Portable C | Portable C | **Portable C, faster** | **Portable C, faster** | **Portable C, faster** |
+| AES-GCM | **CPU instructions, faster** | **CPU instructions, faster** | **CPU instructions, faster** | **CPU instructions, faster** | **CPU instructions, faster** | **CPU instructions, faster** | Portable C | Portable C | Portable C |
+
+"Portable C" is plain C code, which any CPU runs; "CPU instructions" are the AES instructions of the processor, which
+OpenSSL uses in the builds with assembly. ChaCha20-Poly1305 is computed by libssh2's own portable C code on every
+platform, while AES goes through OpenSSL, so AES is fast only where OpenSSL has assembly.
+
+On the platforms where AES-GCM is faster (the first six columns), ask for it:
 
 ```swift
 let client = try await SFTPClient(
@@ -220,9 +227,9 @@ with another cipher: read `client.cipher` when a particular one is required. An 
 libssh2's order in that direction. The two directions differ only where the server has a separate cipher list for each;
 OpenSSH has one `Ciphers` option and picks the same cipher for both. `fork()` and a swarm keep the preference.
 
-Do not prefer AES where OpenSSL builds without assembly (Windows, watchOS arm64_32, 32-bit Arm and x86): there portable AES is a
-few times slower than ChaCha20-Poly1305. On a link that is not fast enough for the cipher to matter, for example Wi-Fi,
-the choice makes no difference to the transfer time; AES-GCM still leaves more of the CPU free.
+Do not prefer AES on Windows, 32-bit Arm and 32-bit x86, where it is a few times slower than ChaCha20-Poly1305. On a link
+that is not fast enough for the cipher to matter, for example Wi-Fi, the choice makes no difference to the transfer
+time; where the CPU has AES instructions, AES-GCM still leaves more of it free.
 
 ### Timeouts
 
