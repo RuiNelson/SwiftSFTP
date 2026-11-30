@@ -24,7 +24,7 @@ import Testing
 
             var value: Int32 = -1
             var length = socklen_t(MemoryLayout<Int32>.size)
-            #expect(getsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &value, &length) == 0)
+            #expect(getsockopt(socket, Int32(IPPROTO_TCP), TCP_NODELAY, &value, &length) == 0)
             return value
         }
 
