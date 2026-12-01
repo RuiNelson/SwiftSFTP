@@ -29,7 +29,9 @@ struct KeyValidationTests {
         let encryptedPrivateKey: String
         let publicKey: String
 
-        var testDescription: String { name }
+        var testDescription: String {
+            name
+        }
     }
 
     private static let fixtures = [

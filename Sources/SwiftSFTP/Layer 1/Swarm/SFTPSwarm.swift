@@ -188,6 +188,7 @@ public final class SFTPSwarm: SFTPSwarmProtocol, SFTPClientWithCache {
         }
         detachCache()
         let clients = await pool.close()
+        // swiftformat:disable:next redundantParens - removing them leaves `any Error?`, which does not compile.
         let failure = await withTaskGroup(of: (any Error)?.self) { group in
             for client in clients {
                 group.addTask {
