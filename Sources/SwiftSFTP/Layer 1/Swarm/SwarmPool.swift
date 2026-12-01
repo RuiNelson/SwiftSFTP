@@ -297,6 +297,7 @@ extension SwarmPool {
     func increase(by count: Int) async -> any Error? {
         target += count
         pendingForks += count
+        // swiftformat:disable:next redundantParens - removing them leaves `any Error?`, which does not compile.
         return await withTaskGroup(of: (any Error)?.self) { group in
             for _ in 0 ..< count {
                 group.addTask {
