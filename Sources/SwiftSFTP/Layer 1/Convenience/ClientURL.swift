@@ -21,10 +21,14 @@ public extension SFTPClientProtocol {
     init(
         _ url: URL,
         hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
-        compressionPreference:
-        (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = ([], []),
-        cipherPreference:
-        (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]) = recommendedCipherPreference,
+        compressionPreference: (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = (
+            [],
+            []
+        ),
+        cipherPreference: (
+            clientToServer: [CipherAlgorithm],
+            serverToClient: [CipherAlgorithm]
+        ) = recommendedCipherPreference,
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler
@@ -81,10 +85,14 @@ public extension SFTPClientProtocol {
     init(
         _ url: String,
         hostKeyAcceptance: HostKeyAcceptance = .acceptAny,
-        compressionPreference:
-        (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = ([], []),
-        cipherPreference:
-        (clientToServer: [CipherAlgorithm], serverToClient: [CipherAlgorithm]) = recommendedCipherPreference,
+        compressionPreference: (clientToServer: [CompressionAlgorithm], serverToClient: [CompressionAlgorithm]) = (
+            [],
+            []
+        ),
+        cipherPreference: (
+            clientToServer: [CipherAlgorithm],
+            serverToClient: [CipherAlgorithm]
+        ) = recommendedCipherPreference,
         loginTimeOut: TimeInterval = 10.0,
         operationsTimeOut: TimeInterval? = 10.0,
         deinitErrorHandler: @escaping DeinitErrorHandler = debugPrintDeinitErrorHandler

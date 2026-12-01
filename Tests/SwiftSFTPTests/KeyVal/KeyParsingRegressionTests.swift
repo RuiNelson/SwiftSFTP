@@ -104,8 +104,10 @@ struct KeyParsingRegressionTests {
 
         var wrongExponent = components.privateExponent
         wrongExponent[wrongExponent.index(before: wrongExponent.endIndex)] ^= 0x02
-        let other = try OpenSSLKey(privateKeyDER: AsymmetricCryptography.RSA.generateKeyPair(bits: 2048)
-            .privateKey.derRepresentation).rsaPrivateComponents()
+        let other = try OpenSSLKey(
+            privateKeyDER: AsymmetricCryptography.RSA.generateKeyPair(bits: 2048)
+                .privateKey.derRepresentation
+        ).rsaPrivateComponents()
 
         let tampered = [
             RSAPrivateKeyComponents(
