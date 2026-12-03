@@ -1,6 +1,3 @@
 [submodule "vendor/SwiftSFTP-OpenSSL"]
 	path = Vendor/SwiftSFTP-OpenSSL
 	url = https://github.com/RuiNelson/SwiftSFTP-OpenSSL.git
-[submodule "Vendor/SwiftSFTP-libssh2"]
-	path = Vendor/SwiftSFTP-libssh2
-	url = https://github.com/RuiNelson/SwiftSFTP-libssh2.git
