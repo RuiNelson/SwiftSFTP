@@ -1,10 +1,6 @@
-[submodule "vendor/libssh2"]
-	path = Vendor/libssh2
-	url = https://github.com/libssh2/libssh2.git
-	branch = master
 [submodule "vendor/SwiftSFTP-OpenSSL"]
 	path = Vendor/SwiftSFTP-OpenSSL
 	url = https://github.com/RuiNelson/SwiftSFTP-OpenSSL.git
-[submodule "Vendor/zlib"]
-	path = Vendor/zlib
-	url = https://github.com/madler/zlib.git
+[submodule "Vendor/SwiftSFTP-libssh2"]
+	path = Vendor/SwiftSFTP-libssh2
+	url = https://github.com/RuiNelson/SwiftSFTP-libssh2.git

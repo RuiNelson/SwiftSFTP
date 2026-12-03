@@ -125,20 +125,21 @@ The prepared OpenSSL sources build on Windows with the defines OpenSSL's own `Co
 random generator seeds from `BCryptGenRandom`. `Package.swift` links `ws2_32`, `crypt32`, `advapi32`, `user32` and
 `bcrypt`. libssh2 is built without its POSIX `HAVE_*` defines there, and its own Winsock code paths apply.
 
-Windows has no system zlib. SSH compression is built from `Vendor/zlib` (madler/zlib, a stable release tag), compiled as
-the `SwiftSFTPZlib` target: its sources and its `zlib.h` and `zconf.h` are one-line forwarders in `Sources/zlib` into the
-unmodified submodule, because the submodule has no include directory. Only libssh2's Windows build depends on the
-target; the other platforms link the system's zlib. To update zlib, check out the new release tag in `Vendor/zlib`,
-confirm the forwarders still name its source files, and run `CompressionTests`.
+Windows has no system zlib. SSH compression is built from an unmodified copy of zlib (madler/zlib, a stable release
+tag) in the pinned `Vendor/SwiftSFTP-libssh2` submodule, at `Vendorized/zlib`, compiled as the `SwiftSFTPZlib` target:
+its sources and its `zlib.h` and `zconf.h` are one-line forwarders in the submodule's `Sources/zlib`, because zlib has
+no include directory. Only libssh2's Windows build depends on the target; the other platforms link the system's zlib.
+zlib is updated in [SwiftSFTP-libssh2](https://github.com/RuiNelson/SwiftSFTP-libssh2); after moving the submodule
+here, run `CompressionTests`.
 
 ## Directional SSH compression
 
-`Sources/libssh2/transport.c` is generated from the pinned libssh2 source. Its incoming packet decompression checks
+`Vendor/SwiftSFTP-libssh2/Sources/libssh2/transport.c` is generated from the pinned libssh2 source. Its incoming packet decompression checks
 the remote endpoint's negotiated algorithm, so server-to-client compression can work independently of the
 client-to-server preference. The pinned upstream source checks the local endpoint in that decision, which prevents
 SFTP initialization when only incoming traffic is compressed.
 
-`Scripts/generate-libssh2-backend.py` prepares and verifies this transport adapter alongside the qualified OpenSSL
+`Vendor/SwiftSFTP-libssh2/Scripts/generate-libssh2-backend.py` prepares and verifies this transport adapter alongside the qualified OpenSSL
 header. The upstream license is preserved. Regenerate the adapters after changing the libssh2 pin; `--check`
 verifies the exact source and adjustment in CI. The generator also accepts an upstream source that already contains
 the correction. `Tests/SwiftSFTPTests/SFTPClient/Compression.swift` exercises preference order, all four directional
@@ -158,7 +159,7 @@ throughout cancellation and teardown and checks that closing succeeds within its
 
 The generator verifies the exact fatal-send patch site as well as the decompression correction. If upstream changes
 that code, review the remaining corrections before dropping the transport adapter. Regenerate it with
-`python3 Scripts/generate-libssh2-backend.py` and verify it with `--check`.
+`python3 Vendor/SwiftSFTP-libssh2/Scripts/generate-libssh2-backend.py` and verify it with `--check`.
 
 ## Waiting while a packet is half sent (Windows)
 
@@ -172,7 +173,7 @@ directions, the unread bytes and the socket's readiness around its timed call.
 
 ## Per-handle SFTP read state
 
-`Sources/libssh2/sftp.c` and `Sources/libssh2/sftp.h` are generated from the pinned libssh2 sources by the same script.
+`Vendor/SwiftSFTP-libssh2/Sources/libssh2/sftp.c` and `Vendor/SwiftSFTP-libssh2/Sources/libssh2/sftp.h` are generated from the pinned libssh2 sources by the same script.
 Upstream, `sftp_read()` keeps the state of an interrupted call in the SFTP session, shared by every handle. A read
 that is cancelled or times out while waiting for responses leaves that state mid-call, and `libssh2_sftp_seek64()` does
 not reset it. The next read on a handle with nothing in flight then failed with `sftp_read() internal error`. That
@@ -180,7 +181,7 @@ handle is either the same one after a seek or another handle of the client. The 
 handle and resets it when a seek discards the pending requests.
 
 The generator stops if the pinned source changes around the patched lines, or if upstream already keeps the state per
-handle. In that case, drop the adapter and compile `Vendor/libssh2/src/sftp.c` again.
+handle. In that case, drop the adapter and compile `Vendor/SwiftSFTP-libssh2/Vendorized/libssh2/src/sftp.c` again.
 `Tests/SwiftSFTPTests/SFTPClient/AbandonedRead.swift` cancels or times out a read on a stalled connection, then reads
 after a seek, on another handle, and on the same handle from its position.
 
@@ -209,13 +210,16 @@ Then update this repository:
    `Package.swift`, so it can be evaluated without reading the submodule's files.
    Its SHA-256 stamp identifies the snapshot. Commit this manifest block and the
    submodule pin together.
-3. When libssh2 changes, also run `python3 Scripts/generate-libssh2-backend.py`.
+3. libssh2 is maintained in [SwiftSFTP-libssh2](https://github.com/RuiNelson/SwiftSFTP-libssh2), which keeps an
+   unmodified copy of upstream in `Vendorized/libssh2` and generates the adapters described above with its
+   `Scripts/generate-libssh2-backend.py`. To take a new version, check out the verified commit in
+   `Vendor/SwiftSFTP-libssh2`.
 4. Verify the prepared files and build/test both the library and consumer:
 
    ```sh
    python3 Vendor/SwiftSFTP-OpenSSL/Scripts/generate-openssl-sources.py --check
    python3 Scripts/update-openssl-manifest.py --check
-   python3 Scripts/generate-libssh2-backend.py --check
+   python3 Vendor/SwiftSFTP-libssh2/Scripts/generate-libssh2-backend.py --check
    bash Tests/Packaging/CryptoIsolation/check-header-isolation.sh
    swift build --scratch-path /private/tmp/SwiftSFTP-source-build
    swift test --scratch-path /private/tmp/SwiftSFTP-source-test

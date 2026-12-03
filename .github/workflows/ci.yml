@@ -39,7 +39,7 @@ jobs:
           python3 Scripts/update-openssl-manifest.py --check
 
       - name: Verify libssh2 adapters
-        run: python3 Scripts/generate-libssh2-backend.py --check
+        run: python3 Vendor/SwiftSFTP-libssh2/Scripts/generate-libssh2-backend.py --check
 
       - name: Test foreign OpenSSL header precedence
         run: bash Tests/Packaging/CryptoIsolation/check-header-isolation.sh
@@ -131,7 +131,7 @@ jobs:
           python3 Scripts/update-openssl-manifest.py --check
 
       - name: Verify libssh2 adapters
-        run: python3 Scripts/generate-libssh2-backend.py --check
+        run: python3 Vendor/SwiftSFTP-libssh2/Scripts/generate-libssh2-backend.py --check
 
       - name: Build
         run: swift build --scratch-path /tmp/swift-build --traits EXIFKit -v

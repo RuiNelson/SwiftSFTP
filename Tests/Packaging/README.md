@@ -9,7 +9,7 @@ would bypass the product linkage boundary.
 From the repository root:
 
 ```sh
-python3 Scripts/generate-libssh2-backend.py --check
+python3 Vendor/SwiftSFTP-libssh2/Scripts/generate-libssh2-backend.py --check
 bash Tests/Packaging/CryptoIsolation/check-header-isolation.sh
 swift test --package-path Tests/Packaging/CryptoIsolation --scratch-path /private/tmp/swiftsftp-crypto-isolation
 ```

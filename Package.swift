@@ -205,37 +205,36 @@ let opensslTarget = Target.target(
     ]
 )
 
+// libssh2 and the zlib it uses on Windows come from the pinned SwiftSFTP-libssh2 submodule, which keeps unmodified
+// copies of both in Vendorized/ and SwiftSFTP's changes in Sources/libssh2. Paths below are relative to the submodule,
+// the libssh2 target's root.
+let libssh2PackagePath = "Vendor/SwiftSFTP-libssh2"
+
 let libssh2ExcludedPaths = [
-    // This target's root also contains other targets and their resources.
-    "Sources/SwiftSFTP",
-    "Sources/SwiftSFTPAVFoundation",
-    "Sources/SwiftSFTPEXIFKit",
-    "Tests",
-    "Documentation",
-    "Scripts",
-    "SampleApp",
-    "TestServer",
+    // The submodule's own package, tests and tools, and the zlib target.
     "Sources/zlib",
-    "Vendor/SwiftSFTP-OpenSSL",
-    "Vendor/zlib",
-    "Vendor/libssh2/.github",
-    "Vendor/libssh2/cmake",
-    "Vendor/libssh2/docs",
-    "Vendor/libssh2/example",
-    "Vendor/libssh2/m4",
-    "Vendor/libssh2/os400",
-    "Vendor/libssh2/tests",
-    "Vendor/libssh2/vms",
-    "Vendor/libssh2/CMakeLists.txt",
-    "Vendor/libssh2/Makefile.am",
-    "Vendor/libssh2/REUSE.toml",
-    "Vendor/libssh2/appveyor.sh",
-    "Vendor/libssh2/configure.ac",
-    "Vendor/libssh2/libssh2.pc.in",
-    "Vendor/libssh2/src/Makefile.am",
-    "Vendor/libssh2/src/Makefile.inc",
-    "Vendor/libssh2/src/libssh2.rc",
-    "Vendor/libssh2/src/libssh2_config_cmake.h.in",
+    "Tests",
+    "Scripts",
+    "Vendorized/zlib",
+    "Vendorized/UPSTREAM.json",
+    "Vendorized/libssh2/.github",
+    "Vendorized/libssh2/cmake",
+    "Vendorized/libssh2/docs",
+    "Vendorized/libssh2/example",
+    "Vendorized/libssh2/m4",
+    "Vendorized/libssh2/os400",
+    "Vendorized/libssh2/tests",
+    "Vendorized/libssh2/vms",
+    "Vendorized/libssh2/CMakeLists.txt",
+    "Vendorized/libssh2/Makefile.am",
+    "Vendorized/libssh2/REUSE.toml",
+    "Vendorized/libssh2/appveyor.sh",
+    "Vendorized/libssh2/configure.ac",
+    "Vendorized/libssh2/libssh2.pc.in",
+    "Vendorized/libssh2/src/Makefile.am",
+    "Vendorized/libssh2/src/Makefile.inc",
+    "Vendorized/libssh2/src/libssh2.rc",
+    "Vendorized/libssh2/src/libssh2_config_cmake.h.in",
 ]
 
 let libssh2Sources = [
@@ -243,34 +242,34 @@ let libssh2Sources = [
     "Sources/libssh2/sftp.c",
     "Sources/libssh2/swiftsftp_bcrypt_pbkdf.c",
     "Sources/libssh2/transport.c",
-    "Vendor/libssh2/src/agent.c",
-    "Vendor/libssh2/src/bcrypt_pbkdf.c",
-    "Vendor/libssh2/src/chacha.c",
-    "Vendor/libssh2/src/channel.c",
-    "Vendor/libssh2/src/cipher-chachapoly.c",
-    "Vendor/libssh2/src/comp.c",
-    "Vendor/libssh2/src/crypt.c",
-    "Vendor/libssh2/src/global.c",
-    "Vendor/libssh2/src/hostkey.c",
-    "Vendor/libssh2/src/keepalive.c",
-    "Vendor/libssh2/src/kex.c",
-    "Vendor/libssh2/src/knownhost.c",
-    "Vendor/libssh2/src/libgcrypt.c",
-    "Vendor/libssh2/src/mac.c",
-    "Vendor/libssh2/src/mbedtls.c",
-    "Vendor/libssh2/src/misc.c",
-    "Vendor/libssh2/src/openssl.c",
-    "Vendor/libssh2/src/os400qc3.c",
-    "Vendor/libssh2/src/packet.c",
-    "Vendor/libssh2/src/pem.c",
-    "Vendor/libssh2/src/poly1305.c",
-    "Vendor/libssh2/src/publickey.c",
-    "Vendor/libssh2/src/scp.c",
-    "Vendor/libssh2/src/session.c",
-    "Vendor/libssh2/src/userauth.c",
-    "Vendor/libssh2/src/userauth_kbd_packet.c",
-    "Vendor/libssh2/src/version.c",
-    "Vendor/libssh2/src/wincng.c",
+    "Vendorized/libssh2/src/agent.c",
+    "Vendorized/libssh2/src/bcrypt_pbkdf.c",
+    "Vendorized/libssh2/src/chacha.c",
+    "Vendorized/libssh2/src/channel.c",
+    "Vendorized/libssh2/src/cipher-chachapoly.c",
+    "Vendorized/libssh2/src/comp.c",
+    "Vendorized/libssh2/src/crypt.c",
+    "Vendorized/libssh2/src/global.c",
+    "Vendorized/libssh2/src/hostkey.c",
+    "Vendorized/libssh2/src/keepalive.c",
+    "Vendorized/libssh2/src/kex.c",
+    "Vendorized/libssh2/src/knownhost.c",
+    "Vendorized/libssh2/src/libgcrypt.c",
+    "Vendorized/libssh2/src/mac.c",
+    "Vendorized/libssh2/src/mbedtls.c",
+    "Vendorized/libssh2/src/misc.c",
+    "Vendorized/libssh2/src/openssl.c",
+    "Vendorized/libssh2/src/os400qc3.c",
+    "Vendorized/libssh2/src/packet.c",
+    "Vendorized/libssh2/src/pem.c",
+    "Vendorized/libssh2/src/poly1305.c",
+    "Vendorized/libssh2/src/publickey.c",
+    "Vendorized/libssh2/src/scp.c",
+    "Vendorized/libssh2/src/session.c",
+    "Vendorized/libssh2/src/userauth.c",
+    "Vendorized/libssh2/src/userauth_kbd_packet.c",
+    "Vendorized/libssh2/src/version.c",
+    "Vendorized/libssh2/src/wincng.c",
 ]
 
 // Opt-in trait for the methods libssh2 no longer builds by default (see the deprecation notices in its RELEASE-NOTES):
@@ -293,8 +292,8 @@ let legacyAlgorithmDefines = [
 ]
 
 let libssh2CSettings: [CSetting] = [
-    .headerSearchPath("Vendor/libssh2/include"),
-    .headerSearchPath("Vendor/libssh2/src"),
+    .headerSearchPath("Vendorized/libssh2/include"),
+    .headerSearchPath("Vendorized/libssh2/src"),
     // Select our qualified backend before another SDK's openssl/ headers.
     .headerSearchPath("Sources/libssh2/openssl"),
     .define("HAVE_CONFIG_H"),
@@ -316,13 +315,13 @@ let libssh2CSettings: [CSetting] = [
     .define("_WINSOCK_DEPRECATED_NO_WARNINGS", .when(platforms: windowsPlatforms)),
 ] + legacyAlgorithmDefines.map { .define($0, .when(traits: [legacyAlgorithmsTrait])) }
 
-// zlib, compiled from the pinned Vendor/zlib submodule where the system has none (Windows). The sources are one-line
-// forwarders into the submodule, which stays unmodified, and zlib.h and zconf.h are forwarded the same way, because the
-// submodule has no include directory of its own. libssh2 builds it only on Windows; the other platforms link the
-// system's zlib.
+// zlib, compiled from the SwiftSFTP-libssh2 submodule's Vendorized/zlib where the system has none (Windows). The
+// sources are one-line forwarders into that unmodified copy, and zlib.h and zconf.h are forwarded the same way, because
+// zlib has no include directory of its own. libssh2 builds it only on Windows; the other platforms link the system's
+// zlib.
 let zlibTarget = Target.target(
     name: "SwiftSFTPZlib",
-    path: "Sources/zlib",
+    path: "\(libssh2PackagePath)/Sources/zlib",
     publicHeadersPath: "include",
     cSettings: [
         .define("_CRT_SECURE_NO_WARNINGS", .when(platforms: windowsPlatforms)),
@@ -336,7 +335,7 @@ let libssh2Target = Target.target(
         "OpenSSLCrypto",
         .target(name: "SwiftSFTPZlib", condition: .when(platforms: windowsPlatforms)),
     ],
-    path: ".",
+    path: libssh2PackagePath,
     exclude: libssh2ExcludedPaths,
     sources: libssh2Sources,
     publicHeadersPath: "Sources/libssh2/include",
