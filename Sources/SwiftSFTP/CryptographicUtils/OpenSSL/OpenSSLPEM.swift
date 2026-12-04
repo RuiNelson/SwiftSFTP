@@ -22,10 +22,14 @@ enum OpenSSLPEM {
     static func encode(_ der: Data, label: String) throws -> String {
         try OpenSSLBIO.writing { bio in
             der.withUnsafeBytes { buffer in
-                // PEM_write_bio returns the number of bytes written.
-                PEM_write_bio(bio, label, "", buffer.baseAddress?.assumingMemoryBound(to: UInt8.self), buffer.count) > 0
-                    ? 1
-                    : 0
+                // PEM_write_bio returns the number of bytes written. Its length is a C `long`, 32-bit on Windows.
+                PEM_write_bio(
+                    bio,
+                    label,
+                    "",
+                    buffer.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                    CLong(clamping: buffer.count)
+                ) > 0 ? 1 : 0
             }
         }
     }
@@ -34,14 +38,14 @@ enum OpenSSLPEM {
     static func decode(label: String, from text: String) -> Data? {
         let der = OpenSSLBIO.reading(text) { bio -> Data? in
             var bytes: UnsafeMutablePointer<UInt8>?
-            var length = 0
+            var length: CLong = 0
             let read = OpenSSLPassphrase.withUserData(nil) {
                 // The callback refuses, so a legacy-encrypted block fails instead of prompting on the terminal.
                 PEM_bytes_read_bio(&bytes, &length, nil, label, bio, openSSLPassphraseCallback, $0)
             }
             guard read == 1, let bytes else { return nil }
             defer { CRYPTO_free(bytes, nil, 0) }
-            return Data(bytes: bytes, count: length)
+            return Data(bytes: bytes, count: Int(length))
         }
         if der == nil {
             ERR_clear_error()

@@ -145,7 +145,8 @@ generate_key_pair ed25519 PKCS8 -t ed25519
 # ML-DSA-44 + Ed25519 composite keys exist only in OpenSSH's format, so there are no PEM or PKCS#8 files for them.
 # OpenSSH names them ssh-mldsa44-ed25519 from 10.6; older ssh-keygen builds that know them only as
 # ssh-mldsa44-ed25519@openssh.com write keys that the test server rejects. Without a recent enough ssh-keygen on the
-# host, use the one in the test server's base image.
+# host, use the one in the test server's base image. Where neither is available (CI runners without Docker), keep the
+# committed key pair, which is independent of every other key.
 generate_mldsa44_ed25519_key_pair() {
   local private_name="mldsa44ed25519-private-openssh-clear"
   local public_name="mldsa44ed25519-public-openssh-clear"
@@ -156,10 +157,19 @@ generate_mldsa44_ed25519_key_pair() {
     return
   fi
 
-  command -v docker >/dev/null || {
-    echo "ssh-keygen does not support ssh-mldsa44-ed25519 and Docker is unavailable" >&2
-    exit 1
-  }
+  if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
+    local name
+    for name in "$private_name" "$public_name"; do
+      git show "HEAD:TestServer/KeyPairs/$name" >"$KEYPAIRS/$name" 2>/dev/null || {
+        echo "ssh-keygen does not support ssh-mldsa44-ed25519, Docker is unavailable, and HEAD has no $name" >&2
+        exit 1
+      }
+    done
+    chmod 600 "$KEYPAIRS/$private_name"
+    echo "warning: ssh-keygen does not support ssh-mldsa44-ed25519 and Docker is unavailable;" \
+      "keeping the committed ML-DSA-44 + Ed25519 key pair" >&2
+    return
+  fi
   docker run --rm -v "$KEYPAIRS:/keys" debian:testing bash -c "
     set -euo pipefail
     apt-get update -qq >/dev/null
