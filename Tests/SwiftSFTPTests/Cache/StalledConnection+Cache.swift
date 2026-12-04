@@ -302,12 +302,8 @@ struct StalledCacheReportTests {
 
 private extension StalledCacheReportTests {
     /// Silences the server from now on.
-    ///
-    /// The proxy relays what the server sends next even after ``StallingProxy/stall()``, since it is already waiting
-    /// for it. A request whose answer the cache never sees takes that turn.
     static func stall(_ wedged: StalledConnection) async throws {
         wedged.proxy.stall()
-        _ = try await wedged.client.realPath(path: ".")
     }
 
     static func milliseconds(since start: DispatchTime) -> Int {

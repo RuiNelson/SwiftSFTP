@@ -120,6 +120,9 @@ final class StallingProxy: @unchecked Sendable {
     }
 
     /// Goes silent in the server-to-client direction now, as if the server had stopped answering at this point.
+    ///
+    /// Nothing the proxy has not relayed yet gets through until ``resume()``, including an answer it is already
+    /// reading.
     func stall() {
         lock.lock()
         _stallAfterBytes = _relayedToClient
@@ -350,8 +353,8 @@ private extension StallingProxy {
     }
 
     /// Relays bytes one way. The stalling direction stops reading once the byte budget is spent, so the peer's data
-    /// piles up in kernel buffers and the client simply never hears anything again. The other direction stops reading
-    /// while uploads are stalled.
+    /// piles up in kernel buffers and the client simply never hears anything again; a read that was already waiting
+    /// when ``stall()`` came is held until ``resume()``. The other direction stops reading while uploads are stalled.
     func pump(from source: ProxySocket, to destination: ProxySocket, stalling: Bool) {
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
 
@@ -370,6 +373,17 @@ private extension StallingProxy {
                     lock.unlock()
                 }
                 return
+            }
+
+            // A ``stall()`` that came while this read was blocked holds what it brought: otherwise whether the next
+            // answer after a stall still gets through would depend on whether this thread had reached the read yet.
+            if stalling {
+                while running, isStalled {
+                    Thread.sleep(forTimeInterval: 0.02)
+                }
+                guard running else {
+                    return
+                }
             }
 
             lock.lock()
