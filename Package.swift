@@ -205,72 +205,11 @@ let opensslTarget = Target.target(
     ]
 )
 
-// libssh2 and the zlib it uses on Windows come from the pinned SwiftSFTP-libssh2 submodule, which keeps unmodified
-// copies of both in Vendorized/ and SwiftSFTP's changes in Sources/libssh2. Paths below are relative to the submodule,
-// the libssh2 target's root.
+// libssh2 and the zlib it uses on Windows come from the pinned SwiftSFTP-libssh2 submodule: libssh2 from its
+// Vendor/libssh2, the RuiNelson/libssh2 fork that carries SwiftSFTP's changes, and zlib from its Vendor/zlib. SwiftPM
+// compiles them here, with this package's OpenSSLCrypto, instead of resolving that package. Keep these settings in step
+// with its Package.swift.
 let libssh2PackagePath = "Vendor/SwiftSFTP-libssh2"
-
-let libssh2ExcludedPaths = [
-    // The submodule's own package, tests and tools, and the zlib target.
-    "Sources/zlib",
-    "Tests",
-    "Scripts",
-    "Vendorized/zlib",
-    "Vendorized/UPSTREAM.json",
-    "Vendorized/libssh2/.github",
-    "Vendorized/libssh2/cmake",
-    "Vendorized/libssh2/docs",
-    "Vendorized/libssh2/example",
-    "Vendorized/libssh2/m4",
-    "Vendorized/libssh2/os400",
-    "Vendorized/libssh2/tests",
-    "Vendorized/libssh2/vms",
-    "Vendorized/libssh2/CMakeLists.txt",
-    "Vendorized/libssh2/Makefile.am",
-    "Vendorized/libssh2/REUSE.toml",
-    "Vendorized/libssh2/appveyor.sh",
-    "Vendorized/libssh2/configure.ac",
-    "Vendorized/libssh2/libssh2.pc.in",
-    "Vendorized/libssh2/src/Makefile.am",
-    "Vendorized/libssh2/src/Makefile.inc",
-    "Vendorized/libssh2/src/libssh2.rc",
-    "Vendorized/libssh2/src/libssh2_config_cmake.h.in",
-]
-
-let libssh2Sources = [
-    "Sources/libssh2/server_sign_algorithms.c",
-    "Sources/libssh2/sftp.c",
-    "Sources/libssh2/swiftsftp_bcrypt_pbkdf.c",
-    "Sources/libssh2/transport.c",
-    "Vendorized/libssh2/src/agent.c",
-    "Vendorized/libssh2/src/bcrypt_pbkdf.c",
-    "Vendorized/libssh2/src/chacha.c",
-    "Vendorized/libssh2/src/channel.c",
-    "Vendorized/libssh2/src/cipher-chachapoly.c",
-    "Vendorized/libssh2/src/comp.c",
-    "Vendorized/libssh2/src/crypt.c",
-    "Vendorized/libssh2/src/global.c",
-    "Vendorized/libssh2/src/hostkey.c",
-    "Vendorized/libssh2/src/keepalive.c",
-    "Vendorized/libssh2/src/kex.c",
-    "Vendorized/libssh2/src/knownhost.c",
-    "Vendorized/libssh2/src/libgcrypt.c",
-    "Vendorized/libssh2/src/mac.c",
-    "Vendorized/libssh2/src/mbedtls.c",
-    "Vendorized/libssh2/src/misc.c",
-    "Vendorized/libssh2/src/openssl.c",
-    "Vendorized/libssh2/src/os400qc3.c",
-    "Vendorized/libssh2/src/packet.c",
-    "Vendorized/libssh2/src/pem.c",
-    "Vendorized/libssh2/src/poly1305.c",
-    "Vendorized/libssh2/src/publickey.c",
-    "Vendorized/libssh2/src/scp.c",
-    "Vendorized/libssh2/src/session.c",
-    "Vendorized/libssh2/src/userauth.c",
-    "Vendorized/libssh2/src/userauth_kbd_packet.c",
-    "Vendorized/libssh2/src/version.c",
-    "Vendorized/libssh2/src/wincng.c",
-]
 
 // Opt-in trait for the methods libssh2 no longer builds by default (see the deprecation notices in its RELEASE-NOTES):
 // SHA-1 key exchange, ssh-rsa and ssh-dss host keys, SHA-1, MD5 and RIPEMD-160 MACs, MD5-encrypted PEM keys, and the
@@ -292,15 +231,12 @@ let legacyAlgorithmDefines = [
 ]
 
 let libssh2CSettings: [CSetting] = [
-    .headerSearchPath("Vendorized/libssh2/include"),
-    .headerSearchPath("Vendorized/libssh2/src"),
-    // Select our qualified backend before another SDK's openssl/ headers.
-    .headerSearchPath("Sources/libssh2/openssl"),
-    .define("HAVE_CONFIG_H"),
+    .define("LIBSSH2_OPENSSL"),
+    // The fork's openssl.h then includes <SwiftSFTP_OpenSSL/...>, never another SDK's openssl/ headers.
+    .define("LIBSSH2_SWIFTSFTP_OPENSSL"),
     .define("HAVE_INTTYPES_H"),
     .define("HAVE_SELECT"),
     .define("HAVE_SNPRINTF"),
-    .define("LIBSSH2_OPENSSL"),
     // Without POSIX headers or fcntl(): Windows has none of them, and libssh2 falls back to Winsock and its own
     // gettimeofday().
     .define("HAVE_GETTIMEOFDAY", .when(platforms: posixPlatforms)),
@@ -315,13 +251,11 @@ let libssh2CSettings: [CSetting] = [
     .define("_WINSOCK_DEPRECATED_NO_WARNINGS", .when(platforms: windowsPlatforms)),
 ] + legacyAlgorithmDefines.map { .define($0, .when(traits: [legacyAlgorithmsTrait])) }
 
-// zlib, compiled from the SwiftSFTP-libssh2 submodule's Vendorized/zlib where the system has none (Windows). The
-// sources are one-line forwarders into that unmodified copy, and zlib.h and zconf.h are forwarded the same way, because
-// zlib has no include directory of its own. libssh2 builds it only on Windows; the other platforms link the system's
-// zlib.
+// zlib has no include directory of its own, so the submodule's Sources/SwiftSFTPZlib holds one-line forwarders into its
+// unmodified Vendor/zlib. libssh2 builds it only on Windows; the other platforms link the system's zlib.
 let zlibTarget = Target.target(
     name: "SwiftSFTPZlib",
-    path: "\(libssh2PackagePath)/Sources/zlib",
+    path: "\(libssh2PackagePath)/Sources/SwiftSFTPZlib",
     publicHeadersPath: "include",
     cSettings: [
         .define("_CRT_SECURE_NO_WARNINGS", .when(platforms: windowsPlatforms)),
@@ -335,10 +269,20 @@ let libssh2Target = Target.target(
         "OpenSSLCrypto",
         .target(name: "SwiftSFTPZlib", condition: .when(platforms: windowsPlatforms)),
     ],
-    path: libssh2PackagePath,
-    exclude: libssh2ExcludedPaths,
-    sources: libssh2Sources,
-    publicHeadersPath: "Sources/libssh2/include",
+    path: "\(libssh2PackagePath)/Vendor/libssh2",
+    exclude: [
+        // bcrypt_pbkdf.c includes blowfish.c.
+        "src/blowfish.c",
+        // The fork's own build files and notes.
+        "src/CMakeLists.txt",
+        "src/HACKING-CRYPTO.md",
+        "src/Makefile.am",
+        "src/Makefile.inc",
+        "src/libssh2.rc",
+        "src/libssh2_config_cmake.h.in",
+    ],
+    sources: ["src"],
+    publicHeadersPath: "include",
     cSettings: libssh2CSettings,
     linkerSettings: [
         .linkedLibrary("z", .when(platforms: posixPlatforms)),

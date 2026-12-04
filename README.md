@@ -287,7 +287,7 @@ The first build compiles OpenSSL; subsequent builds are incremental.
 Libssh2 is built with SSH zlib compression support and links the platform's `libz`.
 Apple SDKs, the Android NDK and Swift's Static Linux SDK (musl) provide it; glibc Linux builds require the zlib development
 package (for example, `sudo apt-get install zlib1g-dev` on Debian/Ubuntu). Windows has no system zlib,
-so SwiftPM compiles the pinned [zlib](https://github.com/madler/zlib) source (`Vendor/SwiftSFTP-libssh2/Vendorized/zlib`, under the zlib license)
+so SwiftPM compiles the pinned [zlib](https://github.com/madler/zlib) source (`Vendor/SwiftSFTP-libssh2/Vendor/zlib`, under the zlib license)
 into SwiftSFTP, and Windows consumers need nothing installed.
 Compression is disabled by default per session. Configure it with `compressionPreference` when creating an
 `SFTPClient`; see [SSH compression](Documentation/UserGuide.md#ssh-compression). Layer 0 callers can enable it with
@@ -459,7 +459,7 @@ SwiftSFTP depends on the following libraries. Their licenses apply when you use 
 | Component | Role | License | Source |
 | --- | --- | --- | --- |
 | **SwiftSFTP** | This package | [Apache License 2.0](LICENSE) | [LICENSE](LICENSE) |
-| **libssh2** | SSH/SFTP protocol (vendored C sources, compiled by SwiftPM) | [BSD-3-Clause](https://github.com/RuiNelson/SwiftSFTP-libssh2/blob/main/Vendorized/libssh2/COPYING) | [SwiftSFTP-libssh2](https://github.com/RuiNelson/SwiftSFTP-libssh2) |
+| **libssh2** | SSH/SFTP protocol (vendored C sources from a fork, compiled by SwiftPM) | [BSD-3-Clause](https://github.com/RuiNelson/libssh2/blob/main/COPYING) | [SwiftSFTP-libssh2](https://github.com/RuiNelson/SwiftSFTP-libssh2) |
 | **OpenSSL** | Cryptography (pinned source snapshot, compiled by SwiftPM) | [Apache License 2.0](https://github.com/RuiNelson/SwiftSFTP-OpenSSL/blob/main/Sources/OpenSSLCrypto/LICENSE.txt) | [SwiftSFTP-OpenSSL](https://github.com/RuiNelson/SwiftSFTP-OpenSSL) |
 | **PathWorks** | Path utilities (SwiftPM dependency) | [MIT](https://github.com/RuiNelson/PathWorks/blob/main/LICENSE) | [PathWorks](https://github.com/RuiNelson/PathWorks) |
 
