@@ -446,10 +446,10 @@ supported algorithm can still be rejected because it is not authorized for that 
 | | |
 |--|--|
 | **Formats** | OpenSSH (`BEGIN OPENSSH PRIVATE KEY`), PKCS#8 (`BEGIN PRIVATE KEY`, `BEGIN ENCRYPTED PRIVATE KEY`), PEM (`BEGIN RSA PRIVATE KEY`, `BEGIN EC PRIVATE KEY`), and DER through `PrivateKey(derFile:)` |
-| **Algorithms** | Ed25519, ECDSA P-256 / P-384 / P-521, RSA |
+| **Algorithms** | Ed25519, ECDSA P-256 / P-384 / P-521, RSA, ML-DSA-44 + Ed25519 (post-quantum `ssh-mldsa44-ed25519`, OpenSSH 10.6 or later on the server) |
 
 [Cryptographic Utilities](CryptographicUtils.md#what-privatekeystringpassphrase-reads) lists the ciphers of encrypted
-keys that are supported. `PrivateKey` also parses keys that SSH cannot authenticate with (Ed448, ML-DSA, SLH-DSA, and
+keys that are supported. `PrivateKey` also parses keys that SSH cannot authenticate with (Ed448, ML-DSA on its own, SLH-DSA, and
 RSA keys under 1024 bits); the client initializer rejects them with `SFTPClientInvalidConfig.invalidPrivateKey`. To find
 out beforehand, read the key's `validForSSHAuth`; see [Validating SSH Keys (Offline)](#validating-ssh-keys-offline).
 
