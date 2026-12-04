@@ -34,15 +34,7 @@ struct MLDSA44Ed25519Key {
 
     /// Creates a public key from its raw bytes, after checking that both components are valid keys.
     init(publicKey: Data) throws {
-        guard publicKey.count == Self.publicKeyLength else { throw AsymmetricCryptographyError.invalidKeyData }
-        let mlDSA = try OpenSSLKey(
-            rawPublicKey: publicKey.prefix(Self.mlDSAPublicKeyLength),
-            algorithm: AsymmetricCryptography.MLDSA.MLDSA44.self
-        )
-        let ed25519 = try OpenSSLKey(
-            rawPublicKey: publicKey.suffix(Self.ed25519KeyLength),
-            algorithm: AsymmetricCryptography.EdDSA.Ed25519.self
-        )
+        let (mlDSA, ed25519) = try Self.publicComponents(publicKey)
         try mlDSA.checkPublicKey()
         try ed25519.checkPublicKey()
         self.publicKey = Data(publicKey)
@@ -51,15 +43,7 @@ struct MLDSA44Ed25519Key {
 
     /// Creates a private key from its raw bytes, deriving its public key.
     init(privateKey: Data) throws {
-        guard privateKey.count == Self.privateKeyLength else { throw AsymmetricCryptographyError.invalidKeyData }
-        let mlDSA = try OpenSSLKey(
-            mlDSASeed: privateKey.prefix(Self.mlDSASeedLength),
-            algorithm: AsymmetricCryptography.MLDSA.MLDSA44.self
-        )
-        let ed25519 = try OpenSSLKey(
-            rawPrivateKey: privateKey.suffix(Self.ed25519KeyLength),
-            algorithm: AsymmetricCryptography.EdDSA.Ed25519.self
-        )
+        let (mlDSA, ed25519) = try Self.privateComponents(privateKey)
         let mlDSAPublicKey = try mlDSA.rawPublicKey()
         let ed25519PublicKey = try ed25519.rawPublicKey()
         guard mlDSAPublicKey.count == Self.mlDSAPublicKeyLength, ed25519PublicKey.count == Self.ed25519KeyLength else {
@@ -67,6 +51,44 @@ struct MLDSA44Ed25519Key {
         }
         publicKey = mlDSAPublicKey + ed25519PublicKey
         self.privateKey = Data(privateKey)
+    }
+
+    /// The key's components as OpenSSL keys: private keys for a private key, public keys otherwise.
+    func components() throws -> (mlDSA: OpenSSLKey, ed25519: OpenSSLKey) {
+        if let privateKey {
+            return try Self.privateComponents(privateKey)
+        }
+        return try Self.publicComponents(publicKey)
+    }
+
+    /// The ML-DSA-44 and Ed25519 public keys a composite public key holds.
+    private static func publicComponents(_ publicKey: Data) throws -> (mlDSA: OpenSSLKey, ed25519: OpenSSLKey) {
+        guard publicKey.count == publicKeyLength else { throw AsymmetricCryptographyError.invalidKeyData }
+        return try (
+            OpenSSLKey(
+                rawPublicKey: publicKey.prefix(mlDSAPublicKeyLength),
+                algorithm: AsymmetricCryptography.MLDSA.MLDSA44.self
+            ),
+            OpenSSLKey(
+                rawPublicKey: publicKey.suffix(ed25519KeyLength),
+                algorithm: AsymmetricCryptography.EdDSA.Ed25519.self
+            )
+        )
+    }
+
+    /// The ML-DSA-44 and Ed25519 private keys a composite private key expands into.
+    private static func privateComponents(_ privateKey: Data) throws -> (mlDSA: OpenSSLKey, ed25519: OpenSSLKey) {
+        guard privateKey.count == privateKeyLength else { throw AsymmetricCryptographyError.invalidKeyData }
+        return try (
+            OpenSSLKey(
+                mlDSASeed: privateKey.prefix(mlDSASeedLength),
+                algorithm: AsymmetricCryptography.MLDSA.MLDSA44.self
+            ),
+            OpenSSLKey(
+                rawPrivateKey: privateKey.suffix(ed25519KeyLength),
+                algorithm: AsymmetricCryptography.EdDSA.Ed25519.self
+            )
+        )
     }
 
     /// Generates a new random key.

@@ -87,6 +87,27 @@ extension OpenSSLKey {
         try self.init(algorithm: algorithm.requireOpenSSLName(), parameters: parameters, includesPrivateKey: true)
     }
 
+    /// The 32-byte seed of an ML-DSA private key, or `nil` when the key holds only its expanded form, as one read from
+    /// a PKCS#8 encoding without the seed does.
+    func mlDSASeed() -> Data? {
+        var seed = Data(count: 32)
+        var length = 0
+        let succeeded = seed.withUnsafeMutableBytes {
+            EVP_PKEY_get_octet_string_param(
+                pointer,
+                MLDSAParameterName.seed,
+                $0.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                $0.count,
+                &length
+            ) == 1
+        }
+        guard succeeded, length == seed.count else {
+            ERR_clear_error()
+            return nil
+        }
+        return seed
+    }
+
     // MARK: ECDSA
 
     /// Builds an ECDSA key over `curve` from its SEC 1 public point and, for a private key, its private scalar.

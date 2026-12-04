@@ -59,3 +59,35 @@ public extension AsymmetricAlgorithm {
         OpenSSLKey.isAvailable(self)
     }
 }
+
+/// A composite signature algorithm, whose keys pair a traditional key with a post-quantum one (RFC 10073).
+///
+/// ```swift
+/// let pair = try AsymmetricCryptography.Composite.MLDSA44Ed25519.generateKeyPair()
+/// let (classical, postQuantum) = try AsymmetricCryptography.Composite.MLDSA44Ed25519.decompose(pair)
+/// // classical is an Ed25519 key pair, postQuantum an ML-DSA-44 one.
+/// let same = try AsymmetricCryptography.Composite.MLDSA44Ed25519.compose(
+///     classical: classical,
+///     postQuantum: postQuantum
+/// )
+/// ```
+public protocol CompositeAlgorithm: AsymmetricAlgorithm {
+    /// The algorithm of the traditional component (for example Ed25519).
+    static var classicalAlgorithm: any AsymmetricAlgorithm.Type { get }
+
+    /// The algorithm of the post-quantum component (for example ML-DSA-44).
+    static var postQuantumAlgorithm: any AsymmetricAlgorithm.Type { get }
+
+    /// Splits `keyPair`, which must be of this algorithm, into its component key pairs.
+    static func decompose(_ keyPair: AsymmetricKeyPair) throws
+        -> (classical: AsymmetricKeyPair, postQuantum: AsymmetricKeyPair)
+
+    /// Splits `publicKey`, which must be of this algorithm, into its component public keys.
+    static func decompose(_ publicKey: PublicKey) throws -> (classical: PublicKey, postQuantum: PublicKey)
+
+    /// Joins a key pair of ``classicalAlgorithm`` and one of ``postQuantumAlgorithm`` into a composite key pair.
+    static func compose(classical: AsymmetricKeyPair, postQuantum: AsymmetricKeyPair) throws -> AsymmetricKeyPair
+
+    /// Joins a public key of ``classicalAlgorithm`` and one of ``postQuantumAlgorithm`` into a composite public key.
+    static func compose(classical: PublicKey, postQuantum: PublicKey) throws -> PublicKey
+}

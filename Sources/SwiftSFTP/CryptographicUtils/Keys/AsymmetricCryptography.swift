@@ -107,7 +107,7 @@ public extension AsymmetricCryptography {
         ///
         /// PKCS#8 and PEM `PUBLIC KEY` encodings use RFC 10073's: the private key is the ML-DSA-44 seed followed by the
         /// Ed25519 private key, and the public key the ML-DSA-44 public key followed by the Ed25519 public key.
-        public enum MLDSA44Ed25519: AsymmetricAlgorithm {
+        public enum MLDSA44Ed25519: CompositeAlgorithm {
             public static let displayName: String = "ML-DSA-44-Ed25519"
             public static let openSSHName: String? = "ssh-mldsa44-ed25519"
 
@@ -120,6 +120,83 @@ public extension AsymmetricCryptography {
 
             public static var isAvailable: Bool {
                 MLDSA44Ed25519Key.isAvailable
+            }
+
+            public static var classicalAlgorithm: any AsymmetricAlgorithm.Type {
+                EdDSA.Ed25519.self
+            }
+
+            public static var postQuantumAlgorithm: any AsymmetricAlgorithm.Type {
+                MLDSA.MLDSA44.self
+            }
+
+            public static func decompose(_ keyPair: AsymmetricKeyPair) throws
+            -> (classical: AsymmetricKeyPair, postQuantum: AsymmetricKeyPair) {
+                guard keyPair.algorithm == self else {
+                    throw AsymmetricCryptographyError.algorithmMismatch(expected: self, actual: keyPair.algorithm)
+                }
+                let (mlDSA, ed25519) = try MLDSA44Ed25519Key(privateKeyDER: keyPair.privateKey.derRepresentation)
+                    .components()
+                return try (
+                    AsymmetricKeyPair(privateKey: PrivateKey(key: ed25519, algorithm: classicalAlgorithm)),
+                    AsymmetricKeyPair(privateKey: PrivateKey(key: mlDSA, algorithm: postQuantumAlgorithm))
+                )
+            }
+
+            public static func decompose(_ publicKey: PublicKey) throws
+            -> (classical: PublicKey, postQuantum: PublicKey) {
+                guard publicKey.algorithm == self else {
+                    throw AsymmetricCryptographyError.algorithmMismatch(expected: self, actual: publicKey.algorithm)
+                }
+                let (mlDSA, ed25519) = try MLDSA44Ed25519Key(publicKeyDER: publicKey.derRepresentation).components()
+                return try (
+                    PublicKey(key: .openSSL(ed25519), algorithm: classicalAlgorithm),
+                    PublicKey(key: .openSSL(mlDSA), algorithm: postQuantumAlgorithm)
+                )
+            }
+
+            /// Joins an Ed25519 key pair and an ML-DSA-44 key pair; the ML-DSA-44 private key must include its seed
+            /// (see ``AsymmetricCryptographyError/seedUnavailable``).
+            public static func compose(
+                classical: AsymmetricKeyPair,
+                postQuantum: AsymmetricKeyPair
+            ) throws -> AsymmetricKeyPair {
+                try checkComponents(classical: classical.algorithm, postQuantum: postQuantum.algorithm)
+                let ed25519 = try OpenSSLKey(privateKeyDER: classical.privateKey.derRepresentation)
+                let mlDSA = try OpenSSLKey(privateKeyDER: postQuantum.privateKey.derRepresentation)
+                guard let seed = mlDSA.mlDSASeed() else { throw AsymmetricCryptographyError.seedUnavailable }
+
+                let key = try MLDSA44Ed25519Key(privateKey: seed + ed25519.rawPrivateKey())
+                // The seed must give the ML-DSA-44 key it came with.
+                guard try key.publicKey == mlDSA.rawPublicKey() + ed25519.rawPublicKey() else {
+                    throw AsymmetricCryptographyError.invalidKeyData
+                }
+                return try AsymmetricKeyPair(privateKey: PrivateKey(key: .mlDSA44Ed25519(key), algorithm: self))
+            }
+
+            public static func compose(classical: PublicKey, postQuantum: PublicKey) throws -> PublicKey {
+                try checkComponents(classical: classical.algorithm, postQuantum: postQuantum.algorithm)
+                let key = try MLDSA44Ed25519Key(
+                    publicKey: postQuantum.openSSLKey().rawPublicKey() + classical.openSSLKey().rawPublicKey()
+                )
+                return try PublicKey(key: .mlDSA44Ed25519(key), algorithm: self)
+            }
+
+            /// Throws ``AsymmetricCryptographyError/algorithmMismatch(expected:actual:)`` unless the components are of
+            /// ``classicalAlgorithm`` and ``postQuantumAlgorithm``.
+            private static func checkComponents(
+                classical: any AsymmetricAlgorithm.Type,
+                postQuantum: any AsymmetricAlgorithm.Type
+            ) throws {
+                guard classical == classicalAlgorithm else {
+                    throw AsymmetricCryptographyError.algorithmMismatch(expected: classicalAlgorithm, actual: classical)
+                }
+                guard postQuantum == postQuantumAlgorithm else {
+                    throw AsymmetricCryptographyError.algorithmMismatch(
+                        expected: postQuantumAlgorithm,
+                        actual: postQuantum
+                    )
+                }
             }
         }
     }

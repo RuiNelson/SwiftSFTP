@@ -172,6 +172,125 @@ struct CompositeKeyTests {
         }
     }
 
+    // MARK: - Decomposition
+
+    @Test("a composite key pair decomposes into its Ed25519 and ML-DSA-44 key pairs")
+    func decomposeKeyPair() throws {
+        let pair = try AsymmetricKeyPair(privateKey: PrivateKey(string: Self.fixture().privateKey))
+        let (classical, postQuantum) = try Composite.decompose(pair)
+        #expect(isSameAlgorithm(classical.algorithm, AsymmetricCryptography.EdDSA.Ed25519.self))
+        #expect(isSameAlgorithm(postQuantum.algorithm, AsymmetricCryptography.MLDSA.MLDSA44.self))
+
+        // The components are the halves of the composite public key.
+        let composite = try MLDSA44Ed25519Key(publicKeyDER: pair.publicKey.derRepresentation)
+        let mlDSAPublicKey = try postQuantum.publicKey.openSSLKey().rawPublicKey()
+        let ed25519PublicKey = try classical.publicKey.openSSLKey().rawPublicKey()
+        #expect(mlDSAPublicKey + ed25519PublicKey == composite.publicKey)
+
+        // Decomposing the public key alone gives the same public keys.
+        let publicKeys = try Composite.decompose(pair.publicKey)
+        #expect(publicKeys.classical == classical.publicKey)
+        #expect(publicKeys.postQuantum == postQuantum.publicKey)
+
+        // The components are ordinary keys, which round-trip on their own.
+        #expect(try PrivateKey(string: classical.privateKey.encode(format: .openSSH)) == classical.privateKey)
+        #expect(try PrivateKey(string: postQuantum.privateKey.encode(format: .pkcs8)) == postQuantum.privateKey)
+    }
+
+    @Test("decompose refuses keys of another algorithm")
+    func decomposeOtherAlgorithm() throws {
+        let pair = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair()
+        let mismatch = AsymmetricCryptographyError.algorithmMismatch(
+            expected: Composite.self,
+            actual: AsymmetricCryptography.EdDSA.Ed25519.self
+        )
+        #expect(throws: mismatch) { try Composite.decompose(pair) }
+        #expect(throws: mismatch) { try Composite.decompose(pair.publicKey) }
+    }
+
+    @Test("composing the decomposed components gives back the composite key")
+    func composeRoundTrip() throws {
+        let pair = try AsymmetricKeyPair(privateKey: PrivateKey(string: Self.fixture().privateKey))
+        let components = try Composite.decompose(pair)
+        #expect(try Composite.compose(classical: components.classical, postQuantum: components.postQuantum) == pair)
+
+        let publicKeys = try Composite.decompose(pair.publicKey)
+        #expect(try Composite.compose(classical: publicKeys.classical, postQuantum: publicKeys.postQuantum)
+            == pair.publicKey)
+    }
+
+    @Test("separately generated Ed25519 and ML-DSA-44 keys compose, also after a PKCS#8 round trip")
+    func composeFreshKeys() throws {
+        let ed25519 = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair()
+        let mlDSA = try AsymmetricCryptography.MLDSA.MLDSA44.generateKeyPair()
+        let composite = try Composite.compose(classical: ed25519, postQuantum: mlDSA)
+        #expect(isSameAlgorithm(composite.algorithm, Composite.self))
+        #expect(try Composite.compose(classical: ed25519.publicKey, postQuantum: mlDSA.publicKey)
+            == composite.publicKey)
+
+        let components = try Composite.decompose(composite)
+        #expect(components.classical == ed25519)
+        #expect(components.postQuantum.publicKey == mlDSA.publicKey)
+
+        // OpenSSL's PKCS#8 keeps the ML-DSA seed, so a key read back from it still composes.
+        let reread = try AsymmetricKeyPair(privateKey: PrivateKey(string: mlDSA.privateKey.encode(format: .pkcs8)))
+        #expect(try Composite.compose(classical: ed25519, postQuantum: reread) == composite)
+    }
+
+    @Test("compose refuses components of the wrong algorithms")
+    func composeWrongAlgorithms() throws {
+        let ed25519 = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair()
+        let mlDSA = try AsymmetricCryptography.MLDSA.MLDSA44.generateKeyPair()
+        let classicalMismatch = AsymmetricCryptographyError.algorithmMismatch(
+            expected: AsymmetricCryptography.EdDSA.Ed25519.self,
+            actual: AsymmetricCryptography.MLDSA.MLDSA44.self
+        )
+        #expect(throws: classicalMismatch) { try Composite.compose(classical: mlDSA, postQuantum: ed25519) }
+        #expect(throws: classicalMismatch) {
+            try Composite.compose(classical: mlDSA.publicKey, postQuantum: ed25519.publicKey)
+        }
+        #expect(throws: AsymmetricCryptographyError.algorithmMismatch(
+            expected: AsymmetricCryptography.MLDSA.MLDSA44.self,
+            actual: AsymmetricCryptography.EdDSA.Ed25519.self
+        )) {
+            try Composite.compose(classical: ed25519, postQuantum: ed25519)
+        }
+    }
+
+    @Test("an ML-DSA-44 key without its seed cannot be composed")
+    func composeWithoutSeed() throws {
+        let ed25519 = try AsymmetricCryptography.EdDSA.Ed25519.generateKeyPair()
+        let mlDSA = try AsymmetricCryptography.MLDSA.MLDSA44.generateKeyPair()
+
+        let seedless = try #require(Self.withoutSeed(mlDSA.privateKey.derRepresentation))
+        let expandedOnly = try AsymmetricKeyPair(privateKey: PrivateKey(derRepresentation: seedless))
+        #expect(expandedOnly.publicKey == mlDSA.publicKey)
+        #expect(throws: AsymmetricCryptographyError.seedUnavailable) {
+            try Composite.compose(classical: ed25519, postQuantum: expandedOnly)
+        }
+    }
+
+    /// The ML-DSA PKCS#8 `der` with only its expanded key, the `expandedKey` choice of RFC 9881, or `nil` when `der` is
+    /// not the `both` choice OpenSSL writes: SEQUENCE { seed OCTET STRING, expandedKey OCTET STRING }.
+    private static func withoutSeed(_ der: Data) -> Data? {
+        var outer = DERReader(der)
+        guard let infoContents = outer.read(tag: DERTag.sequence) else { return nil }
+        var info = DERReader(infoContents)
+        guard let version = info.read(tag: DERTag.integer),
+              let algorithm = info.read(tag: DERTag.sequence),
+              let privateKeyContents = info.read(tag: DERTag.octetString) else { return nil }
+        var privateKey = DERReader(privateKeyContents)
+        guard let bothContents = privateKey.read(tag: DERTag.sequence) else { return nil }
+        var both = DERReader(bothContents)
+        guard both.read(tag: DERTag.octetString) != nil, // the seed
+              let expandedKey = both.read(tag: DERTag.octetString) else { return nil }
+        return element(
+            DERTag.sequence,
+            element(DERTag.integer, version) + element(DERTag.sequence, algorithm)
+                + element(DERTag.octetString, element(DERTag.octetString, expandedKey))
+        )
+    }
+
     // MARK: - SSH
 
     @Test("composite keys authenticate as their own SSH user key family")
