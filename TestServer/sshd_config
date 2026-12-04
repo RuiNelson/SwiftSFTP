@@ -37,6 +37,12 @@ Include /etc/ssh/sshd_config.d/*.conf
 
 PubkeyAuthentication yes
 
+# Post-quantum composite ML-DSA-44 + Ed25519 keys (draft-miller-sshm-mldsa44-ed25519-composite-sigs), for the user
+# rattata and as a host key. OpenSSH 10.6 already accepts them by default: the + keeps them if a later default drops
+# them.
+PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519
+HostKeyAlgorithms +ssh-mldsa44-ed25519
+
 # Integration tests run many rapid auth attempts (including intentional failures).
 PerSourcePenalties no
 

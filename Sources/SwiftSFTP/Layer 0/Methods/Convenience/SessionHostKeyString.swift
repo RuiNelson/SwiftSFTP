@@ -59,6 +59,7 @@ private func knownHostTypeMask(for type: LibSSH2HostKeyType) throws -> LibSSH2Kn
     case .ecdsa384: .ecdsa384
     case .ecdsa521: .ecdsa521
     case .ed25519: .ed25519
+    case .mldsa44Ed25519: .mldsa44Ed25519
     case .unknown, .dss:
         throw LibSSH2Error.algorithmUnsupported(String(describing: type))
     }

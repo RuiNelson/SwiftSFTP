@@ -26,12 +26,14 @@ create_user squirtle
 create_user caterpie
 create_user weedle
 create_user pidgey
+create_user rattata
 
 install_authorized_key charmander "$KEYPAIRS_SRC/rsa-public-openssh-clear"
 install_authorized_key squirtle "$KEYPAIRS_SRC/p256-public-openssh-clear"
 install_authorized_key caterpie "$KEYPAIRS_SRC/p384-public-openssh-clear"
 install_authorized_key weedle "$KEYPAIRS_SRC/p521-public-openssh-clear"
 install_authorized_key pidgey "$KEYPAIRS_SRC/ed25519-public-openssh-clear"
+install_authorized_key rattata "$KEYPAIRS_SRC/mldsa44ed25519-public-openssh-clear"
 
 cp -a "$KEYPAIRS_SRC" /home/bulbasaur/KeyPairs
 cp -a "$FIXTURES_SRC" /home/bulbasaur/Fixtures
