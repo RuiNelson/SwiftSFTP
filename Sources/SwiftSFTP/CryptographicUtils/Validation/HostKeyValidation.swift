@@ -6,7 +6,8 @@ import Foundation
 /// valid key (for example an EC point on its curve), and meets OpenSSH's rules (see ``PublicKey/validForSSHAuth``).
 public extension String {
     /// Returns whether the string is a valid full OpenSSH `known_hosts` line (`host algorithm base64-key [comment]`)
-    /// for RSA, ECDSA, Ed25519, or DSA. Marker lines (`@cert-authority`, `@revoked`) are not accepted.
+    /// for RSA, ECDSA, Ed25519, ML-DSA-44 + Ed25519, or DSA. Marker lines (`@cert-authority`, `@revoked`) are not
+    /// accepted.
     var isValid_HostKey: Bool {
         let fields = knownHostsFields
         guard fields.count >= 3,
@@ -31,6 +32,7 @@ enum SSHHostKeyAlgorithm: String, Sendable {
     case ecdsaP384 = "ecdsa-sha2-nistp384"
     case ecdsaP521 = "ecdsa-sha2-nistp521"
     case ed25519 = "ssh-ed25519"
+    case mldsa44Ed25519 = "ssh-mldsa44-ed25519"
 
     /// Returns whether `key` is the base64 public key blob of a valid key of this algorithm that OpenSSH accepts.
     func validates(base64 key: String) -> Bool {
@@ -38,8 +40,8 @@ enum SSHHostKeyAlgorithm: String, Sendable {
         if self == .dsa {
             return Self.validatesDSA(blob: blob)
         }
-        guard let openSSLKey = try? OpenSSHKeyCodec.decodePublicKey(blob: blob, named: rawValue),
-              let publicKey = try? PublicKey(importing: openSSLKey) else { return false }
+        guard let key = try? OpenSSHKeyCodec.decodePublicKey(blob: blob, named: rawValue),
+              let publicKey = try? PublicKey(importing: key) else { return false }
         return publicKey.validForSSHAuth
     }
 

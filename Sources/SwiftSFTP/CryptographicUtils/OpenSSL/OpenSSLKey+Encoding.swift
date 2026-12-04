@@ -112,7 +112,7 @@ extension OpenSSLKey {
     }
 
     /// Runs an `i2d_*` function twice, to size and then fill the DER buffer.
-    private static func der(_ encode: (UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?) -> Int32) throws -> Data {
+    static func der(_ encode: (UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?) -> Int32) throws -> Data {
         let length = encode(nil)
         guard length > 0 else { throw OpenSSLErrorQueue.failure() }
         var der = Data(count: Int(length))

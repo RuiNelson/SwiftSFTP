@@ -3,9 +3,9 @@ import Foundation
 /// Encoding and decoding of OpenSSH keys: one-line public keys (`ssh-ed25519 AAAA… comment`) and `openssh-key-v1`
 /// private keys (OpenSSH `PROTOCOL.key`).
 ///
-/// OpenSSL has no OpenSSH support, so this type moves key components between the SSH wire format and ``OpenSSLKey``.
-/// OpenSSH defines keys for Ed25519, ECDSA over the NIST curves, and RSA only. Decoding checks the format; whether the
-/// key itself is valid is checked by ``PublicKey`` and ``PrivateKey``, which all formats share.
+/// OpenSSL has no OpenSSH support, so this type moves key components between the SSH wire format and ``KeyMaterial``.
+/// OpenSSH defines keys for Ed25519, ECDSA over the NIST curves, RSA, and ML-DSA-44 + Ed25519 only. Decoding checks the
+/// format; whether the key itself is valid is checked by ``PublicKey`` and ``PrivateKey``, which all formats share.
 enum OpenSSHKeyCodec {
     /// First line of an OpenSSH private key.
     static let privateKeyHeader = "-----BEGIN OPENSSH PRIVATE KEY-----"
@@ -34,7 +34,7 @@ enum OpenSSHKeyCodec {
     // MARK: Public keys
 
     /// Encodes `key` as a one-line OpenSSH public key (`type base64`).
-    static func encodePublicKey(_ key: OpenSSLKey, algorithm: any AsymmetricAlgorithm.Type) throws -> String {
+    static func encodePublicKey(_ key: KeyMaterial, algorithm: any AsymmetricAlgorithm.Type) throws -> String {
         guard let encoding = OpenSSHKeyAlgorithm(algorithm) else {
             throw AsymmetricCryptographyError.unsupportedPublicKeyFormat(.openSSH, algorithm)
         }
@@ -42,7 +42,7 @@ enum OpenSSHKeyCodec {
     }
 
     /// Decodes a one-line OpenSSH public key (`type base64 [comment]`).
-    static func decodePublicKey(_ line: String) throws -> OpenSSLKey {
+    static func decodePublicKey(_ line: String) throws -> KeyMaterial {
         let fields = line.split(whereSeparator: \.isWhitespace).map(String.init)
         guard fields.count >= 2, let blob = Data(base64Encoded: fields[1]) else {
             throw AsymmetricCryptographyError.invalidKeyData
@@ -51,7 +51,7 @@ enum OpenSSHKeyCodec {
     }
 
     /// Decodes an SSH public key blob, which must name the key type `expectedName` when one is given.
-    static func decodePublicKey(blob: Data, named expectedName: String? = nil) throws -> OpenSSLKey {
+    static func decodePublicKey(blob: Data, named expectedName: String? = nil) throws -> KeyMaterial {
         var reader = SSHWireReader(blob)
         guard let name = reader.readString(), expectedName == nil || name == expectedName else {
             throw AsymmetricCryptographyError.invalidKeyData
@@ -68,7 +68,7 @@ enum OpenSSHKeyCodec {
 
     /// Encodes `key` as an OpenSSH private key, encrypted with aes256-ctr and bcrypt when `passphrase` is set.
     static func encodePrivateKey(
-        _ key: OpenSSLKey,
+        _ key: KeyMaterial,
         algorithm keyAlgorithm: any AsymmetricAlgorithm.Type,
         passphrase: String?
     ) throws -> String {
@@ -115,7 +115,7 @@ enum OpenSSHKeyCodec {
     /// Decodes the OpenSSH private key in `text`, decrypting it with `passphrase` when it is encrypted.
     ///
     /// Text around the `BEGIN` and `END` lines is ignored.
-    static func decodePrivateKey(_ text: String, passphrase: String?) throws -> OpenSSLKey {
+    static func decodePrivateKey(_ text: String, passphrase: String?) throws -> KeyMaterial {
         guard let blob = unarmor(text), blob.starts(with: magic) else {
             throw AsymmetricCryptographyError.invalidKeyData
         }
@@ -196,19 +196,23 @@ enum OpenSSHKeyCodec {
     // MARK: Components
 
     /// The SSH public key blob of `key`: its type name followed by its public components.
-    private static func publicBlob(of key: OpenSSLKey, as algorithm: OpenSSHKeyAlgorithm) throws -> Data {
+    private static func publicBlob(of key: KeyMaterial, as algorithm: OpenSSHKeyAlgorithm) throws -> Data {
         var writer = SSHWireWriter()
         writer.appendString(algorithm.name)
-        switch algorithm {
-        case .ed25519:
+        switch (algorithm, key) {
+        case let (.ed25519, .openSSL(key)):
             try writer.appendData(key.rawPublicKey())
-        case let .ecdsa(curve):
+        case let (.ecdsa(curve), .openSSL(key)):
             writer.appendString(curve.openSSHCurveName)
             try writer.appendData(key.ecPublicPoint())
-        case .rsa:
+        case let (.rsa, .openSSL(key)):
             let components = try key.rsaPublicComponents()
             writer.appendMPInt(components.publicExponent)
             writer.appendMPInt(components.modulus)
+        case let (.mlDSA44Ed25519, .mlDSA44Ed25519(key)):
+            writer.appendData(key.publicKey)
+        default:
+            throw AsymmetricCryptographyError.invalidKeyData
         }
         return writer.data
     }
@@ -217,45 +221,59 @@ enum OpenSSHKeyCodec {
     private static func readPublicKey(
         _ algorithm: OpenSSHKeyAlgorithm,
         from reader: inout SSHWireReader
-    ) throws -> OpenSSLKey {
+    ) throws -> KeyMaterial {
         switch algorithm {
         case .ed25519:
             guard let publicKey = reader.readData(), publicKey.count == ed25519KeyLength else {
                 throw AsymmetricCryptographyError.invalidKeyData
             }
-            return try OpenSSLKey(rawPublicKey: publicKey, algorithm: AsymmetricCryptography.EdDSA.Ed25519.self)
+            return try .openSSL(OpenSSLKey(
+                rawPublicKey: publicKey,
+                algorithm: AsymmetricCryptography.EdDSA.Ed25519.self
+            ))
 
         case let .ecdsa(curve):
             guard reader.readString() == curve.openSSHCurveName, let point = reader.readData() else {
                 throw AsymmetricCryptographyError.invalidKeyData
             }
-            return try OpenSSLKey(curve: curve, publicPoint: point)
+            return try .openSSL(OpenSSLKey(curve: curve, publicPoint: point))
 
         case .rsa:
             guard let exponent = reader.readMPInt(), let modulus = reader.readMPInt(),
                   !exponent.isEmpty, !modulus.isEmpty else { throw AsymmetricCryptographyError.invalidKeyData }
-            return try OpenSSLKey(rsaModulus: modulus, publicExponent: exponent)
+            return try .openSSL(OpenSSLKey(rsaModulus: modulus, publicExponent: exponent))
+
+        case .mlDSA44Ed25519:
+            // The ML-DSA-44 public key followed by the Ed25519 public key.
+            guard let publicKey = reader.readData() else { throw AsymmetricCryptographyError.invalidKeyData }
+            return try .mlDSA44Ed25519(MLDSA44Ed25519Key(publicKey: publicKey))
         }
     }
 
     /// Appends the private components that follow the type name in the private section.
     private static func appendPrivateComponents(
-        of key: OpenSSLKey,
+        of key: KeyMaterial,
         as algorithm: OpenSSHKeyAlgorithm,
         to writer: inout SSHWireWriter
     ) throws {
-        switch algorithm {
-        case .ed25519:
+        switch (algorithm, key) {
+        case let (.ed25519, .openSSL(key)):
             let publicKey = try key.rawPublicKey()
             writer.appendData(publicKey)
             try writer.appendData(key.rawPrivateKey() + publicKey)
 
-        case let .ecdsa(curve):
+        case let (.ecdsa(curve), .openSSL(key)):
             writer.appendString(curve.openSSHCurveName)
             try writer.appendData(key.ecPublicPoint())
             try writer.appendMPInt(key.ecPrivateScalar())
 
-        case .rsa:
+        case let (.mlDSA44Ed25519, .mlDSA44Ed25519(key)):
+            // The public key, then the ML-DSA-44 seed followed by the Ed25519 private key.
+            guard let privateKey = key.privateKey else { throw AsymmetricCryptographyError.invalidKeyData }
+            writer.appendData(key.publicKey)
+            writer.appendData(privateKey)
+
+        case let (.rsa, .openSSL(key)):
             let components = try key.rsaPrivateComponents()
             for component in [
                 components.modulus,
@@ -267,6 +285,9 @@ enum OpenSSHKeyCodec {
             ] {
                 writer.appendMPInt(component)
             }
+
+        default:
+            throw AsymmetricCryptographyError.invalidKeyData
         }
     }
 
@@ -274,7 +295,7 @@ enum OpenSSHKeyCodec {
     private static func readPrivateKey(
         _ algorithm: OpenSSHKeyAlgorithm,
         from reader: inout SSHWireReader
-    ) throws -> OpenSSLKey {
+    ) throws -> KeyMaterial {
         switch algorithm {
         case .ed25519:
             // The public key, then the private key followed by the public key again.
@@ -288,7 +309,7 @@ enum OpenSSHKeyCodec {
                 algorithm: AsymmetricCryptography.EdDSA.Ed25519.self
             )
             guard try key.rawPublicKey() == publicKey else { throw AsymmetricCryptographyError.invalidKeyData }
-            return key
+            return .openSSL(key)
 
         case let .ecdsa(curve):
             guard reader.readString() == curve.openSSHCurveName,
@@ -296,7 +317,16 @@ enum OpenSSHKeyCodec {
                   let scalar = reader.readMPInt(), !scalar.isEmpty else {
                 throw AsymmetricCryptographyError.invalidKeyData
             }
-            return try OpenSSLKey(curve: curve, publicPoint: point, privateScalar: scalar)
+            return try .openSSL(OpenSSLKey(curve: curve, publicPoint: point, privateScalar: scalar))
+
+        case .mlDSA44Ed25519:
+            // The public key, then the ML-DSA-44 seed followed by the Ed25519 private key, which must give it.
+            guard let publicKey = reader.readData(), let privateKey = reader.readData() else {
+                throw AsymmetricCryptographyError.invalidKeyData
+            }
+            let key = try MLDSA44Ed25519Key(privateKey: privateKey)
+            guard key.publicKey == publicKey else { throw AsymmetricCryptographyError.invalidKeyData }
+            return .mlDSA44Ed25519(key)
 
         case .rsa:
             guard let modulus = reader.readMPInt(),
@@ -308,14 +338,14 @@ enum OpenSSHKeyCodec {
                   ![modulus, publicExponent, privateExponent, coefficient, p, q].contains(where: \.isEmpty) else {
                 throw AsymmetricCryptographyError.invalidKeyData
             }
-            return try OpenSSLKey(rsaPrivateKey: RSAPrivateKeyComponents(
+            return try .openSSL(OpenSSLKey(rsaPrivateKey: RSAPrivateKeyComponents(
                 modulus: modulus,
                 publicExponent: publicExponent,
                 privateExponent: privateExponent,
                 p: p,
                 q: q,
                 coefficient: coefficient
-            ))
+            )))
         }
     }
 
@@ -362,6 +392,7 @@ private enum OpenSSHKeyAlgorithm {
     case ed25519
     case ecdsa(any ECDSAAlgorithm.Type)
     case rsa
+    case mlDSA44Ed25519
 
     /// The OpenSSH encoding of keys of `algorithm`, or `nil` when OpenSSH does not define them.
     init?(_ algorithm: any AsymmetricAlgorithm.Type) {
@@ -370,6 +401,9 @@ private enum OpenSSHKeyAlgorithm {
         }
         else if algorithm == AsymmetricCryptography.RSA.self {
             self = .rsa
+        }
+        else if algorithm == AsymmetricCryptography.Composite.MLDSA44Ed25519.self {
+            self = .mlDSA44Ed25519
         }
         else if let curve = algorithm as? any ECDSAAlgorithm.Type {
             self = .ecdsa(curve)
@@ -391,6 +425,7 @@ private enum OpenSSHKeyAlgorithm {
         case .ed25519: "ssh-ed25519"
         case let .ecdsa(curve): "ecdsa-sha2-\(curve.openSSHCurveName)"
         case .rsa: "ssh-rsa"
+        case .mlDSA44Ed25519: "ssh-mldsa44-ed25519"
         }
     }
 }

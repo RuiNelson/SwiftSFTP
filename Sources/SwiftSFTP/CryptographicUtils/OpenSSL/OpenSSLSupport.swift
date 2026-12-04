@@ -55,6 +55,12 @@ enum RSAParameterName {
     static let coefficient1 = "rsa-coefficient1"
 }
 
+/// OpenSSL's `OSSL_PKEY_PARAM_ML_DSA_*` names, which OpenSSL before 3.5 does not define.
+enum MLDSAParameterName {
+    /// `OSSL_PKEY_PARAM_ML_DSA_SEED`, the 32-byte seed an ML-DSA key expands from.
+    static let seed = "seed"
+}
+
 /// An `OSSL_PARAM` array whose names and values stay allocated, and are zeroed on release, with the builder.
 final class OpenSSLParameters {
     private var allocations: [UnsafeMutableRawBufferPointer] = []

@@ -23,6 +23,7 @@ struct SSHUserKeyAlgorithmTests {
         #expect(SSHUserKeyAlgorithm.ecdsaP256.signatureAlgorithms == ["ecdsa-sha2-nistp256"])
         #expect(SSHUserKeyAlgorithm.ecdsaP384.signatureAlgorithms == ["ecdsa-sha2-nistp384"])
         #expect(SSHUserKeyAlgorithm.ecdsaP521.signatureAlgorithms == ["ecdsa-sha2-nistp521"])
+        #expect(SSHUserKeyAlgorithm.mldsa44Ed25519.signatureAlgorithms == ["ssh-mldsa44-ed25519"])
     }
 
     @Test("preferenceIndex picks the earliest matching server algorithm")
@@ -41,10 +42,10 @@ struct SSHUserKeyAlgorithmTests {
         #expect(SSHUserKeyAlgorithm.ecdsaP384.preferenceIndex(in: preference) == nil)
     }
 
-    @Test("defaultSignaturePreference starts with ed25519 and ends with ssh-rsa")
+    @Test("defaultSignaturePreference starts with ML-DSA-44/Ed25519, then ed25519, and ends with ssh-rsa")
     func defaultPreferenceShape() {
         let pref = SSHUserKeyAlgorithm.defaultSignaturePreference
-        #expect(pref.first == "ssh-ed25519")
+        #expect(pref.prefix(2) == ["ssh-mldsa44-ed25519", "ssh-ed25519"])
         #expect(pref.contains("ecdsa-sha2-nistp256"))
         #expect(pref.contains("rsa-sha2-512"))
         #expect(pref.last == "ssh-rsa")
@@ -64,6 +65,7 @@ struct SSHUserKeyAlgorithmTests {
             ("p256-private-openssh-clear", .ecdsaP256),
             ("p384-private-openssh-clear", .ecdsaP384),
             ("p521-private-openssh-clear", .ecdsaP521),
+            ("mldsa44ed25519-private-openssh-clear", .mldsa44Ed25519),
         ]
         var seen = 0
         for (name, expected) in pairs {
@@ -140,6 +142,9 @@ struct SSHUserKeyAlgorithmTests {
             #expect(SSHUserKeyAlgorithm.detect(from: pub) == nil)
         }
         if let pub = try load("ed25519-public-openssh-clear") {
+            #expect(SSHUserKeyAlgorithm.detect(from: pub) == nil)
+        }
+        if let pub = try load("mldsa44ed25519-public-openssh-clear") {
             #expect(SSHUserKeyAlgorithm.detect(from: pub) == nil)
         }
     }
