@@ -38,6 +38,7 @@ All users share the password **`pass123`**.
 | `caterpie`   | P-384 public key | `p384` |
 | `weedle`     | P-521 public key | `p521` |
 | `pidgey`     | Ed25519 public key | `ed25519` |
+| `rattata`    | ML-DSA-44 + Ed25519 composite public key (`ssh-mldsa44-ed25519`) | `mldsa44ed25519` |
 
 `bulbasaur` has no entry in `authorized_keys`; the other users authenticate with the OpenSSH public key installed at build time.
 
@@ -76,7 +77,7 @@ Each key file follows:
 
 | Segment | Values |
 | ------- | ------ |
-| `algorithm` | `rsa`, `p256`, `p384`, `p521`, `ed25519` |
+| `algorithm` | `rsa`, `p256`, `p384`, `p521`, `ed25519`, `mldsa44ed25519` |
 | `public` / `private` | key visibility |
 | `format` | `openssh`, `pem`, `pkcs8` |
 | `clear` / `encrypted` | unencrypted vs password-protected material |
@@ -95,6 +96,12 @@ For algorithm `{algo}` (e.g. `p521`):
 | `{algo}-private-pkcs8-clear` | PKCS#8 private key, unencrypted |
 | `{algo}-private-pkcs8-encrypted` | PKCS#8 private key, AES-256-CBC encrypted |
 | `{algo}-public-pem-clear` | PEM public key |
+
+`mldsa44ed25519` is the exception: ML-DSA-44 + Ed25519 composite keys exist only in OpenSSH's format, so it has just
+`mldsa44ed25519-private-openssh-clear` and `mldsa44ed25519-public-openssh-clear`. They need OpenSSH 10.6 or later,
+which names the algorithm `ssh-mldsa44-ed25519` (earlier releases call it `ssh-mldsa44-ed25519@openssh.com`, and the
+server does not accept those keys). `generate-test-keys-and-fixtures.sh` uses Docker for this key when the host's
+`ssh-keygen` is older.
 
 ### Passwords for key files
 

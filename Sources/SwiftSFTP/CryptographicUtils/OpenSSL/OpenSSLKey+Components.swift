@@ -39,7 +39,7 @@ extension OpenSSLKey {
         self.init(taking: key)
     }
 
-    /// Builds an EdDSA public key of `algorithm` from its raw bytes.
+    /// Builds an EdDSA or ML-DSA public key of `algorithm` from its raw bytes.
     convenience init(rawPublicKey: Data, algorithm: any AsymmetricAlgorithm.Type) throws {
         let name = try algorithm.requireOpenSSLName()
         let key = rawPublicKey.withUnsafeBytes { buffer in
@@ -55,7 +55,7 @@ extension OpenSSLKey {
         self.init(taking: key)
     }
 
-    /// The raw public key bytes of an EdDSA key.
+    /// The raw public key bytes of an EdDSA or ML-DSA key.
     func rawPublicKey() throws -> Data {
         try rawKey(EVP_PKEY_get_raw_public_key)
     }
@@ -76,6 +76,36 @@ extension OpenSSLKey {
         }
         guard succeeded else { throw OpenSSLErrorQueue.failure() }
         return bytes.prefix(length)
+    }
+
+    // MARK: ML-DSA
+
+    /// Builds an ML-DSA private key of `algorithm` by expanding its 32-byte seed (FIPS 204 ξ).
+    convenience init(mlDSASeed seed: Data, algorithm: any AsymmetricAlgorithm.Type) throws {
+        let parameters = OpenSSLParameters()
+        parameters.addOctetString(MLDSAParameterName.seed, seed)
+        try self.init(algorithm: algorithm.requireOpenSSLName(), parameters: parameters, includesPrivateKey: true)
+    }
+
+    /// The 32-byte seed of an ML-DSA private key, or `nil` when the key holds only its expanded form, as one read from
+    /// a PKCS#8 encoding without the seed does.
+    func mlDSASeed() -> Data? {
+        var seed = Data(count: 32)
+        var length = 0
+        let succeeded = seed.withUnsafeMutableBytes {
+            EVP_PKEY_get_octet_string_param(
+                pointer,
+                MLDSAParameterName.seed,
+                $0.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                $0.count,
+                &length
+            ) == 1
+        }
+        guard succeeded, length == seed.count else {
+            ERR_clear_error()
+            return nil
+        }
+        return seed
     }
 
     // MARK: ECDSA

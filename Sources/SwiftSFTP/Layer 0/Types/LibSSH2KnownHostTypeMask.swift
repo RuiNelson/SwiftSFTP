@@ -32,6 +32,8 @@ public struct LibSSH2KnownHostTypeMask: OptionSet, Sendable, Codable {
     public static let ecdsa521 = Self(rawValue: libssh2.LIBSSH2_KNOWNHOST_KEY_ECDSA_521)
     /// ED25519 key.
     public static let ed25519 = Self(rawValue: libssh2.LIBSSH2_KNOWNHOST_KEY_ED25519)
+    /// ML-DSA-44 + Ed25519 composite key (`ssh-mldsa44-ed25519`).
+    public static let mldsa44Ed25519 = Self(rawValue: libssh2.LIBSSH2_KNOWNHOST_KEY_MLDSA44_ED25519)
     /// Unknown key algorithm.
     public static let unknownKey = Self(rawValue: libssh2.LIBSSH2_KNOWNHOST_KEY_UNKNOWN)
 }

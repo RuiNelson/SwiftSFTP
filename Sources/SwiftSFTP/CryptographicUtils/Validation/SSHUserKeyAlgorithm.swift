@@ -10,6 +10,7 @@ public enum SSHUserKeyAlgorithm: String, Sendable, Equatable, CaseIterable, Coda
     case ecdsaP384
     case ecdsaP521
     case ed25519
+    case mldsa44Ed25519
 
     /// Signature algorithm names this key material can produce (as listed in `server-sig-algs`).
     ///
@@ -26,13 +27,17 @@ public enum SSHUserKeyAlgorithm: String, Sendable, Equatable, CaseIterable, Coda
             ["ecdsa-sha2-nistp521"]
         case .ed25519:
             ["ssh-ed25519"]
+        case .mldsa44Ed25519:
+            ["ssh-mldsa44-ed25519"]
         }
     }
 
     /// Default client preference when the server does not advertise `server-sig-algs`.
     ///
-    /// Mirrors modern OpenSSH defaults: Ed25519, then ECDSA by curve size, then RSA-SHA2.
+    /// The post-quantum ML-DSA-44 + Ed25519 composite first, then modern OpenSSH's defaults: Ed25519, ECDSA by curve
+    /// size, and RSA-SHA2.
     public static let defaultSignaturePreference: [String] = [
+        "ssh-mldsa44-ed25519",
         "ssh-ed25519",
         "ecdsa-sha2-nistp256",
         "ecdsa-sha2-nistp384",
@@ -76,6 +81,7 @@ public enum SSHUserKeyAlgorithm: String, Sendable, Equatable, CaseIterable, Coda
         case .ecdsaP384: AsymmetricCryptography.ECDSA.P384.self
         case .ecdsaP521: AsymmetricCryptography.ECDSA.P521.self
         case .ed25519: AsymmetricCryptography.EdDSA.Ed25519.self
+        case .mldsa44Ed25519: AsymmetricCryptography.Composite.MLDSA44Ed25519.self
         }
     }
 

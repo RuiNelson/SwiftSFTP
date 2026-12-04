@@ -9,14 +9,14 @@ would bypass the product linkage boundary.
 From the repository root:
 
 ```sh
-python3 Scripts/generate-libssh2-backend.py --check
 bash Tests/Packaging/CryptoIsolation/check-header-isolation.sh
 swift test --package-path Tests/Packaging/CryptoIsolation --scratch-path /private/tmp/swiftsftp-crypto-isolation
 ```
 
 The header check compiles the vendored OpenSSL backend with a deliberately invalid
-foreign `openssl/opensslv.h` **first** in the include search path. The libssh2
-configuration must select our package-qualified adapter before canonical includes.
+foreign `openssl/opensslv.h` **first** in the include search path. With
+`LIBSSH2_SWIFTSFTP_OPENSSL`, libssh2's `openssl.h` must include only the
+package-qualified `SwiftSFTP_OpenSSL/` headers.
 
 The consumer statically links a second C implementation of `EVP_PKEY_CTX_new_id`.
 SwiftSFTP key generation must succeed without calling it. OpenSSL is compiled from C
@@ -81,16 +81,15 @@ Without the opt-in, the network test is skipped. A live verification must report
 **two passing tests with no skips**, not count the offline test alone as network proof.
 The fixture has 2,097,359 bytes; writes/uploads and MEGA account access are not exercised.
 
-## Why the generated adapter exists
+## Why libssh2 uses qualified OpenSSL includes
 
 Xcode puts its shared build-product `include/` directory ahead of private target `-I`
 paths. Merely adding a private `openssl/` forwarding tree therefore still permits MEGA
 headers to compile libssh2 against BoringSSL while the linker selects our OpenSSL.
-`HAVE_CONFIG_H` is scoped to the libssh2 target. Its private configuration preloads
-an exact copy of the pinned libssh2 backend with only its 13 OpenSSL include paths
-qualified as `SwiftSFTP_OpenSSL/...`. The existing include guard prevents
-the subsequent backend include from selecting foreign headers. The submodule is untouched.
-The generator's `--check` detects a stale committed adapter.
+`LIBSSH2_SWIFTSFTP_OPENSSL` is defined only for the libssh2 target. With it, the
+libssh2 fork's `src/openssl.h` includes its 13 OpenSSL headers as
+`SwiftSFTP_OpenSSL/...`, so no foreign `openssl/` tree is ever selected. The header
+check above fails if that changes.
 
 The same source configuration is used on Apple, Linux, and Android. The dynamic
 SwiftSFTP product contains OpenSSL; Xcode handles embedding for a normal SwiftPM

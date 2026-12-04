@@ -15,6 +15,11 @@ struct Authentication {
         ("pidgey", "ed25519"),
     ]
 
+    /// The user whose `authorized_keys` holds the ML-DSA-44 + Ed25519 composite key. That key exists only in OpenSSH's
+    /// format, so it is not one of ``keyUsers``, whose keys come in every ``PrivateKeyFormat``.
+    static let compositeKeyUser = (username: "rattata", algorithm: "mldsa44ed25519")
+    static let compositeKeyAlgorithm = "ssh-mldsa44-ed25519"
+
     enum PrivateKeyFormat: String, CaseIterable {
         case opensshClear
         case pemClear
@@ -97,6 +102,7 @@ struct Authentication {
         }
         print("   \(entries.count) entries in KeyPairs")
         #expect(entries.contains("rsa-private-openssh-clear"))
+        #expect(entries.contains("\(Self.compositeKeyUser.algorithm)-private-openssh-clear"))
 
         print("6/6 download all private keys…")
         var downloaded = 0
@@ -121,7 +127,7 @@ struct Authentication {
     func allUsersPasswordAuth() throws {
         guard requireTestServer() else { return }
 
-        let usernames = ["bulbasaur"] + Self.keyUsers.map(\.username)
+        let usernames = ["bulbasaur"] + Self.keyUsers.map(\.username) + [Self.compositeKeyUser.username]
         for username in usernames {
             let (session, socket) = try connectHandshaken()
             defer { close(session: session, socket: socket) }
@@ -152,6 +158,112 @@ struct Authentication {
                 #expect(UserAuthAuthenticated(session: session), "Failed for \(username) with \(format.rawValue)")
             }
         }
+    }
+
+    // MARK: - ML-DSA-44 + Ed25519
+
+    @Test("ML-DSA-44/Ed25519 public key authentication succeeds for rattata")
+    func compositeKeyAuthSuccess() throws {
+        guard requireTestServer(), let key = try loadCompositeKeyFromTestServer() else { return }
+
+        // Without a public key, libssh2 derives it from the private key.
+        for publicKey in ["", key.publicKey] {
+            let (session, socket) = try connectHandshaken()
+            defer { close(session: session, socket: socket) }
+
+            try UserAuthPublicKeyFromMemory(
+                session: session,
+                username: Self.compositeKeyUser.username,
+                publicKeyFileData: publicKey,
+                privateKeyFileData: key.privateKey,
+                passphrase: nil
+            )
+            #expect(
+                UserAuthAuthenticated(session: session),
+                "Failed with public key \(publicKey.isEmpty ? "derived" : "given")"
+            )
+        }
+    }
+
+    @Test("rattata authenticates over an ML-DSA-44/Ed25519 host key")
+    func compositeHostKeyAndAuth() throws {
+        guard requireTestServer(), let key = try loadCompositeKeyFromTestServer() else { return }
+
+        let (session, socket) = try connectHandshaken(hostKeyPreference: Self.compositeKeyAlgorithm)
+        defer { close(session: session, socket: socket) }
+
+        #expect(SessionMethods(session: session, methodType: .hostKey) == Self.compositeKeyAlgorithm)
+        #expect(SessionHostKey(session: session)?.type == .mldsa44Ed25519)
+
+        try UserAuthPublicKeyFromMemory(
+            session: session,
+            username: Self.compositeKeyUser.username,
+            publicKeyFileData: "",
+            privateKeyFileData: key.privateKey,
+            passphrase: nil
+        )
+        #expect(UserAuthAuthenticated(session: session))
+    }
+
+    @Test("rattata rejects an Ed25519 key, and pidgey rejects the ML-DSA-44/Ed25519 key")
+    func compositeKeyWrongUser() throws {
+        guard let keys = try loadPrivateKeysFromTestServer(),
+              let compositeKey = try loadCompositeKeyFromTestServer() else { return }
+        let ed25519Key = try #require(keys["ed25519"]?[.opensshClear])
+
+        for (username, privateKey) in [
+            (Self.compositeKeyUser.username, ed25519Key),
+            ("pidgey", compositeKey.privateKey),
+        ] {
+            let (session, socket) = try connectHandshaken()
+            defer { close(session: session, socket: socket) }
+
+            #expect(throws: LibSSH2Error.self, "Expected \(username) to reject the key") {
+                try UserAuthPublicKeyFromMemory(
+                    session: session,
+                    username: username,
+                    publicKeyFileData: "",
+                    privateKeyFileData: privateKey,
+                    passphrase: nil
+                )
+            }
+            #expect(!UserAuthAuthenticated(session: session))
+        }
+    }
+
+    @Test("ML-DSA-44/Ed25519 private key whose seeds do not give its public key is refused")
+    func compositeKeyMismatchedSeeds() throws {
+        guard let key = try loadCompositeKeyFromTestServer() else { return }
+
+        // Control: the key re-encoded as the tampered one is, but unchanged, still authenticates.
+        do {
+            let reencoded = try reencodingOpenSSHPrivateKey(key.privateKey, flippingFirstSeedByte: false)
+            let (session, socket) = try connectHandshaken()
+            defer { close(session: session, socket: socket) }
+            try UserAuthPublicKeyFromMemory(
+                session: session,
+                username: Self.compositeKeyUser.username,
+                publicKeyFileData: "",
+                privateKeyFileData: reencoded,
+                passphrase: nil
+            )
+            #expect(UserAuthAuthenticated(session: session))
+        }
+
+        let tampered = try reencodingOpenSSHPrivateKey(key.privateKey, flippingFirstSeedByte: true)
+        let (session, socket) = try connectHandshaken()
+        defer { close(session: session, socket: socket) }
+
+        #expect(throws: LibSSH2Error.self) {
+            try UserAuthPublicKeyFromMemory(
+                session: session,
+                username: Self.compositeKeyUser.username,
+                publicKeyFileData: "",
+                privateKeyFileData: tampered,
+                passphrase: nil
+            )
+        }
+        #expect(!UserAuthAuthenticated(session: session))
     }
 
     // MARK: - Failure
@@ -318,6 +430,83 @@ private func fetchPrivateKeysViaSFTP() throws -> [String: [Authentication.Privat
     return result
 }
 
+private enum CompositeKeyMaterial {
+    nonisolated(unsafe) static var cache: (privateKey: String, publicKey: String)?
+}
+
+/// The ML-DSA-44 + Ed25519 private key and its `authorized_keys` line, as the test server keeps them.
+private func loadCompositeKeyFromTestServer() throws -> (privateKey: String, publicKey: String)? {
+    keyLoadLock.lock()
+    defer { keyLoadLock.unlock() }
+
+    if let cached = CompositeKeyMaterial.cache {
+        return cached
+    }
+
+    do {
+        let (session, socket) = try connectHandshaken()
+        defer { close(session: session, socket: socket) }
+
+        try UserAuthPassword(session: session, username: "bulbasaur", password: TS.password)
+        let sftp = try SFTPInit(session: session)
+        defer { try? SFTPShutdown(sftp: sftp) }
+
+        func read(_ visibility: String) throws -> String {
+            let path = "KeyPairs/\(Authentication.compositeKeyUser.algorithm)-\(visibility)-openssh-clear"
+            guard let text = try String(data: readSFTPFile(sftp: sftp, path: path), encoding: .utf8) else {
+                throw LibSSH2Error.invalidArgument("Key file is not valid UTF-8: \(path)")
+            }
+            return text
+        }
+
+        let key = try (privateKey: read("private"), publicKey: read("public"))
+        CompositeKeyMaterial.cache = key
+        return key
+    }
+    catch {
+        Issue.record("Could not load the ML-DSA-44/Ed25519 key from the test server: \(error)")
+        return nil
+    }
+}
+
+/// Decodes and encodes again an unencrypted `ssh-mldsa44-ed25519` OpenSSH private key, changing the first byte of its
+/// ML-DSA-44 seed (and not its public key) when `flippingFirstSeedByte` is true.
+private func reencodingOpenSSHPrivateKey(_ key: String, flippingFirstSeedByte: Bool) throws -> String {
+    let header = "-----BEGIN OPENSSH PRIVATE KEY-----"
+    let footer = "-----END OPENSSH PRIVATE KEY-----"
+    let body = key.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("-----") }.joined()
+    var blob = try [UInt8](#require(Data(base64Encoded: body)))
+
+    var offset = "openssh-key-v1\0".utf8.count
+    func readLength() throws -> Int {
+        try #require(offset + 4 <= blob.count)
+        let length = blob[offset ..< offset + 4].reduce(0) { $0 << 8 | Int($1) }
+        offset += 4
+        return length
+    }
+    func skipString() throws {
+        offset += try readLength()
+    }
+
+    try skipString() // cipher name, "none"
+    try skipString() // KDF name, "none"
+    try skipString() // KDF options
+    offset += 4 // number of keys
+    try skipString() // public key blob
+    offset += 4 // length of the private section
+    offset += 8 // the two check integers
+    try skipString() // key type
+    try skipString() // public key
+    #expect(try readLength() == 64) // the ML-DSA-44 seed, then the Ed25519 one
+    if flippingFirstSeedByte {
+        blob[offset] ^= 0xFF
+    }
+
+    let encoded = Data(blob).base64EncodedString(options: .lineLength76Characters)
+        .replacingOccurrences(of: "\r\n", with: "\n")
+    return "\(header)\n\(encoded)\n\(footer)\n"
+}
+
 private func readSFTPFile(sftp: LibSSH2SFTP, path: String) throws -> Data {
     let handle = try SFTPOpen(
         sftp: sftp,
@@ -339,11 +528,12 @@ private func readSFTPFile(sftp: LibSSH2SFTP, path: String) throws -> Data {
     return data
 }
 
-private func connectHandshaken() throws -> (session: LibSSH2Session, socket: SwiftSFTPSocket) {
+private func connectHandshaken(hostKeyPreference: String? = nil) throws
+-> (session: LibSSH2Session, socket: SwiftSFTPSocket) {
     var lastError: any Error?
     for attempt in 1 ... 3 {
         do {
-            return try connectHandshakenOnce()
+            return try connectHandshakenOnce(hostKeyPreference: hostKeyPreference)
         }
         catch {
             lastError = error
@@ -355,12 +545,16 @@ private func connectHandshaken() throws -> (session: LibSSH2Session, socket: Swi
     throw lastError ?? LibSSH2Error.badSocket("Could not connect to test server")
 }
 
-private func connectHandshakenOnce() throws -> (session: LibSSH2Session, socket: SwiftSFTPSocket) {
+private func connectHandshakenOnce(hostKeyPreference: String?) throws
+-> (session: LibSSH2Session, socket: SwiftSFTPSocket) {
     try ensureLibSSH2Initialized()
     let session = try SessionInit()
     SessionSetBlocking(session: session, blocking: true)
     SessionSetTimeout(session: session, timeoutMilliseconds: 15000)
     do {
+        if let hostKeyPreference {
+            try SessionMethodPreference(session: session, methodType: .hostKey, preferences: hostKeyPreference)
+        }
         let socket = try SessionHandshakeTCP(session: session, host: TS.hostname, port: TS.port)
         return (session, socket)
     }

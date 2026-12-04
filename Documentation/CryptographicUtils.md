@@ -2,7 +2,8 @@
 
 SwiftSFTP includes OpenSSL-backed key utilities under `Sources/SwiftSFTP/CryptographicUtils/`. They cover four tasks:
 
-1. [Generating key pairs](#generating-key-pairs) — create new keys and save them in OpenSSH, PKCS#8, PEM, or DER form.
+1. [Generating key pairs](#generating-key-pairs) — create new keys and save them in OpenSSH, PKCS#8, PEM, or DER form,
+   including [post-quantum composite keys](#composite-post-quantum-keys).
 2. [Deriving public keys from private keys](#deriving-public-keys-from-private-keys) — the equivalent of
    `ssh-keygen -y`.
 3. [Validating existing key pairs](#validating-existing-key-pairs) — check user authentication keys, and whether a
@@ -18,6 +19,7 @@ The main types are:
 |------|------|
 | `AsymmetricCryptography` | One namespace per algorithm (`EdDSA.Ed25519`, `ECDSA.P256`, `RSA`, …), each able to generate keys. |
 | `AsymmetricAlgorithm` | The protocol those algorithms conform to; a key's `algorithm` is one of them. |
+| `CompositeAlgorithm` | An `AsymmetricAlgorithm` whose keys pair a traditional key with a post-quantum one, such as `Composite.MLDSA44Ed25519`. |
 | `PrivateKey` | A private key of any supported algorithm, together with its `publicKey`. |
 | `PublicKey` | A public key of any supported algorithm. |
 | `AsymmetricKeyPair` | A `privateKey` and its `publicKey`, as returned by key generation. |
@@ -50,6 +52,7 @@ For SSH user authentication, generate one of the keys OpenSSH defines:
 | `AsymmetricCryptography.EdDSA.Ed25519` | Recommended default: small, fast keys, as `ssh-keygen` generates by default. |
 | `AsymmetricCryptography.ECDSA.P256` / `P384` / `P521` | For servers or policies that require NIST curves. |
 | `AsymmetricCryptography.RSA` | For servers that accept only RSA. 3072 bits by default. |
+| `AsymmetricCryptography.Composite.MLDSA44Ed25519` | Post-quantum: ML-DSA-44 + Ed25519 (`ssh-mldsa44-ed25519`), for servers running OpenSSH 10.6 or later. See [Composite post-quantum keys](#composite-post-quantum-keys). |
 
 RSA takes an optional modulus size between `RSA.minimumBits` (2048) and `RSA.maximumBits` (16384); other sizes throw
 `invalidKeySize`:
@@ -58,8 +61,9 @@ RSA takes an optional modulus size between `RSA.minimumBits` (2048) and `RSA.max
 let rsaPair = try AsymmetricCryptography.RSA.generateKeyPair(bits: 4096)
 ```
 
-Ed448, ML-DSA, and SLH-DSA keys can be generated too, but OpenSSH does not define them, so they cannot be used to
-log in to an SSH server. See [Algorithms](#algorithms) for the full list.
+Ed448, ML-DSA, and SLH-DSA keys can be generated too, but OpenSSH does not define them on their own, so they cannot be
+used to log in to an SSH server. ML-DSA-44 reaches SSH only inside the ML-DSA-44 + Ed25519 composite. See
+[Algorithms](#algorithms) for the full list.
 
 Every namespace conforms to `AsymmetricAlgorithm`, so code can take the algorithm as a parameter:
 
@@ -76,7 +80,7 @@ key; `nil` or an empty string leaves it unencrypted.
 
 | Format | Output | Encryption with a passphrase | Key types |
 |--------|--------|------------------------------|-----------|
-| `.openSSH` | `BEGIN OPENSSH PRIVATE KEY` | aes256-ctr with bcrypt, as `ssh-keygen` does | Ed25519, ECDSA, RSA |
+| `.openSSH` | `BEGIN OPENSSH PRIVATE KEY` | aes256-ctr with bcrypt, as `ssh-keygen` does | Ed25519, ECDSA, RSA, ML-DSA-44 + Ed25519 |
 | `.pkcs8` | `BEGIN PRIVATE KEY` | `BEGIN ENCRYPTED PRIVATE KEY` (PBES2, AES-256-CBC) | all |
 | `.pem` | `BEGIN RSA PRIVATE KEY` / `BEGIN EC PRIVATE KEY` | legacy PEM encryption (AES-256-CBC) | RSA, ECDSA |
 
@@ -90,8 +94,8 @@ Ed448 key.
 
 `PublicKey.encode(format:)` returns:
 
-- `.openSSH` — a one-line key such as `ssh-ed25519 AAAA…`, for `authorized_keys`. Only Ed25519, ECDSA, and RSA keys
-  have one; other key types throw `unsupportedPublicKeyFormat`.
+- `.openSSH` — a one-line key such as `ssh-ed25519 AAAA…`, for `authorized_keys`. Only Ed25519, ECDSA, RSA, and
+  ML-DSA-44 + Ed25519 keys have one; other key types throw `unsupportedPublicKeyFormat`.
 - `.pem` — `BEGIN PUBLIC KEY` (SubjectPublicKeyInfo), for every key type.
 
 `publicKey.derRepresentation` holds the DER-encoded SubjectPublicKeyInfo.
@@ -120,6 +124,48 @@ try (authorizedKey + "\n").write(toFile: "/path/to/id_ed25519.pub", atomically: 
 `PrivateKey`, `PublicKey`, and `AsymmetricKeyPair` are `Codable`. They encode as their DER form; decoding checks the
 key again, and `AsymmetricKeyPair` rejects a pair whose halves do not match. A `PrivateKey` encodes unencrypted, so
 protect the encoded data as you would the key itself.
+
+### Composite post-quantum keys
+
+`AsymmetricCryptography.Composite.MLDSA44Ed25519` keys pair an ML-DSA-44 key (post-quantum) with an Ed25519 key
+(traditional), as RFC 10073 `id-MLDSA44-Ed25519-SHA512` and OpenSSH's `ssh-mldsa44-ed25519` define them. A composite
+signature is valid only when both component signatures are, so the key stays secure while either algorithm does.
+
+They generate, encode, parse, and validate like any other key, and authenticate with `SFTPClient` as user keys and as
+host keys. The server must run OpenSSH 10.6 or later; earlier releases name the algorithm
+`ssh-mldsa44-ed25519@openssh.com` and do not accept these keys.
+
+```swift
+let pair = try AsymmetricCryptography.Composite.MLDSA44Ed25519.generateKeyPair()
+
+let privateKeyFile = try pair.privateKey.encode(format: .openSSH, passphrase: "passphrase")
+let authorizedKey = try pair.publicKey.encode(format: .openSSH)
+// "ssh-mldsa44-ed25519 AAAA…"
+```
+
+PKCS#8 and `BEGIN PUBLIC KEY` hold RFC 10073's encoding: the private key is the 32-byte ML-DSA-44 seed followed by the
+32-byte Ed25519 private key, and the public key is the ML-DSA-44 public key followed by the Ed25519 public key. There
+is no `.pem` private key encoding.
+
+Composite algorithms conform to `CompositeAlgorithm`, which names the component algorithms (`classicalAlgorithm`,
+`postQuantumAlgorithm`) and splits and joins keys:
+
+```swift
+typealias Composite = AsymmetricCryptography.Composite.MLDSA44Ed25519
+
+// A composite key pair into its Ed25519 and ML-DSA-44 key pairs, and back.
+let (classical, postQuantum) = try Composite.decompose(pair)
+let same = try Composite.compose(classical: classical, postQuantum: postQuantum) // same == pair
+
+// The same for public keys alone.
+let (ed25519PublicKey, mlDSAPublicKey) = try Composite.decompose(pair.publicKey)
+let publicKey = try Composite.compose(classical: ed25519PublicKey, postQuantum: mlDSAPublicKey)
+```
+
+Separately generated or imported Ed25519 and ML-DSA-44 keys compose too. Composing private keys needs the ML-DSA-44
+seed, which keys generated by SwiftSFTP and by OpenSSL 3.5 carry; an ML-DSA-44 private key stored only in its expanded
+form throws `seedUnavailable`. Components of the wrong algorithm, and keys of another algorithm passed to `decompose`,
+throw `algorithmMismatch(expected:actual:)`.
 
 ---
 
@@ -194,7 +240,7 @@ There are two levels of validity:
 | Level | Checks | Accepts |
 |-------|--------|---------|
 | Valid | `PrivateKey`, `PublicKey` | A well-formed, valid key of any [supported algorithm](#algorithms). No policy applies: a 768-bit RSA key is a valid key. |
-| Accepted by SSH | `validForSSHAuth` on `PrivateKey` and `PublicKey` | A valid key that OpenSSH will also use: Ed25519, ECDSA P-256/P-384/P-521, or RSA with a 1024- to 16384-bit modulus and a public exponent above 1. Ed448, ML-DSA, and SLH-DSA keys are rejected. |
+| Accepted by SSH | `validForSSHAuth` on `PrivateKey` and `PublicKey` | A valid key that OpenSSH will also use: Ed25519, ECDSA P-256/P-384/P-521, RSA with a 1024- to 16384-bit modulus and a public exponent above 1, or ML-DSA-44 + Ed25519. Ed448, ML-DSA, and SLH-DSA keys are rejected. |
 
 A key is valid when:
 
@@ -332,6 +378,7 @@ A key stored without its host becomes a line once prefixed with `TCPLocation.kno
 - `ssh-ed25519`
 - `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`
 - `ssh-rsa`
+- `ssh-mldsa44-ed25519`
 - `ssh-dss`
 
 Certificate types (`…-cert-v01@openssh.com`), security keys (`sk-…@openssh.com`), and marker lines
@@ -372,6 +419,7 @@ Wildcard patterns (`*.example.com`) and negations (`!host`) are not accepted.
 | `AsymmetricCryptography.ECDSA.P256` / `P384` / `P521` | `ecdsa-sha2-nistp256` / `384` / `521` |
 | `AsymmetricCryptography.RSA` | `ssh-rsa` |
 | `AsymmetricCryptography.MLDSA.MLDSA44` / `MLDSA65` / `MLDSA87` | — |
+| `AsymmetricCryptography.Composite.MLDSA44Ed25519` | `ssh-mldsa44-ed25519` |
 | `AsymmetricCryptography.SLHDSA.SHA2_128s` … `SHAKE_256f` (12 parameter sets) | — |
 
 `AsymmetricCryptography.allAlgorithms` lists every algorithm. Each conforms to `AsymmetricAlgorithm`, whose static
@@ -379,15 +427,15 @@ Wildcard patterns (`*.example.com`) and negations (`!host`) are not accepted.
 `canBeUsedForSSHAuth` is `true` for the algorithms OpenSSH accepts. A single RSA key serves both PKCS#1 v1.5 and PSS
 signatures. SLH-DSA `s` parameter sets make small signatures slowly; `f` sets sign fast with larger signatures.
 
-ML-DSA and SLH-DSA need OpenSSL 3.5 or later. SwiftSFTP compiles its pinned OpenSSL sources on every supported
-platform, so every algorithm is available on Apple platforms, Linux, and Android. The static `isAvailable` of each
-algorithm reports availability at runtime.
+ML-DSA (the ML-DSA-44 + Ed25519 composite included) and SLH-DSA need OpenSSL 3.5 or later. SwiftSFTP compiles its
+pinned OpenSSL sources on every supported platform, so every algorithm is available on Apple platforms, Linux, and
+Android. The static `isAvailable` of each algorithm reports availability at runtime.
 
 ### Formats
 
 | Format | Private key | Public key | Key types |
 |--------|-------------|------------|-----------|
-| `.openSSH` | `BEGIN OPENSSH PRIVATE KEY` | `ssh-ed25519 AAAA… [comment]` | Ed25519, ECDSA, RSA |
+| `.openSSH` | `BEGIN OPENSSH PRIVATE KEY` | `ssh-ed25519 AAAA… [comment]` | Ed25519, ECDSA, RSA, ML-DSA-44 + Ed25519 |
 | `.pkcs8` | `BEGIN PRIVATE KEY` / `BEGIN ENCRYPTED PRIVATE KEY` | — | all |
 | `.pem` | `BEGIN RSA PRIVATE KEY` / `BEGIN EC PRIVATE KEY` | `BEGIN PUBLIC KEY` (SubjectPublicKeyInfo) | private: RSA, ECDSA; public: all |
 | DER | `derRepresentation` (PKCS#8) | `derRepresentation` (SubjectPublicKeyInfo) | all |
@@ -408,7 +456,8 @@ Key generation, parsing, and encoding throw `AsymmetricCryptographyError`:
 | `unsupportedEncryption(_:)` | An OpenSSH key uses an unsupported cipher or KDF, or more than 1024 bcrypt rounds. |
 | `unsupportedAlgorithm(_:)` | The key's algorithm is not supported; carries its name, such as `X25519` or `ssh-dss`. |
 | `unsupportedPrivateKeyFormat(_:_:)` / `unsupportedPublicKeyFormat(_:_:)` | Keys of the algorithm have no encoding in that format. |
-| `algorithmMismatch(expected:actual:)` | `derivePublicKey(from:)` received a key of another algorithm. |
+| `algorithmMismatch(expected:actual:)` | `derivePublicKey(from:)`, `decompose(_:)`, or `compose(classical:postQuantum:)` received a key of another algorithm. |
+| `seedUnavailable` | `compose(classical:postQuantum:)` received an ML-DSA-44 private key without its seed. |
 | `invalidKeySize(_:)` | `RSA.generateKeyPair(bits:)` received a size outside 2048…16384. |
 | `openSSLFailure(_:)` | OpenSSL failed unexpectedly; carries its error queue. |
 

@@ -22,7 +22,7 @@ public struct PrivateKey: Sendable, Hashable, Codable {
     /// Creates a private key from unencrypted DER-encoded PKCS#8, or from an algorithm-specific DER key (PKCS#1 RSA,
     /// SEC 1 EC).
     public init(derRepresentation: Data) throws {
-        try self.init(importing: OpenSSLKey(privateKeyDER: derRepresentation))
+        try self.init(importing: KeyMaterial(privateKeyDER: derRepresentation))
     }
 
     /// Parses an OpenSSH, PKCS#8, or algorithm-specific PEM private key, decrypting it with `passphrase` when it is
@@ -35,11 +35,11 @@ public struct PrivateKey: Sendable, Hashable, Codable {
     /// file cannot stall decryption.
     public init(string: String, passphrase: String? = nil) throws {
         let passphrase = passphrase.flatMap { $0.isEmpty ? nil : $0 }
-        let key: OpenSSLKey = if string.contains(OpenSSHKeyCodec.privateKeyHeader) {
+        let key: KeyMaterial = if string.contains(OpenSSHKeyCodec.privateKeyHeader) {
             try OpenSSHKeyCodec.decodePrivateKey(string, passphrase: passphrase)
         }
         else {
-            try OpenSSLKey(privateKeyPEM: string, passphrase: passphrase)
+            try KeyMaterial(privateKeyPEM: string, passphrase: passphrase)
         }
         try self.init(importing: key)
     }
@@ -64,37 +64,50 @@ public struct PrivateKey: Sendable, Hashable, Codable {
     }
 
     /// Wraps a private key read from outside SwiftSFTP, after checking that it is a consistent key of a supported type.
-    init(importing key: OpenSSLKey) throws {
+    init(importing key: KeyMaterial) throws {
         let algorithm = try key.algorithm()
-        if algorithm == AsymmetricCryptography.RSA.self {
-            // OpenSSL's full check also tests the primes for primality, which takes about 100 ms for a 4096-bit key.
-            try key.checkRSAKeyPair()
-        }
-        else {
-            try key.checkKey()
+        switch key {
+        case let .openSSL(openSSLKey):
+            if algorithm == AsymmetricCryptography.RSA.self {
+                // OpenSSL's full check also tests the primes for primality, which takes about 100 ms for a 4096-bit
+                // key.
+                try openSSLKey.checkRSAKeyPair()
+            }
+            else {
+                try openSSLKey.checkKey()
+            }
+        case .mlDSA44Ed25519:
+            // Its public key is derived from its private key, so the halves always belong together.
+            break
         }
         try self.init(key: key, algorithm: algorithm)
     }
 
     /// Wraps `key`, which is already known to be a consistent key of `algorithm`, such as a freshly generated one.
-    init(key: OpenSSLKey, algorithm: any AsymmetricAlgorithm.Type) throws {
+    init(key: KeyMaterial, algorithm: any AsymmetricAlgorithm.Type) throws {
         self.algorithm = algorithm
         derRepresentation = try key.privateKeyDER()
         publicKey = try PublicKey(key: key, algorithm: algorithm)
     }
 
+    /// Wraps `key`, which is already known to be a consistent key of `algorithm`, such as a freshly generated one.
+    init(key: OpenSSLKey, algorithm: any AsymmetricAlgorithm.Type) throws {
+        try self.init(key: .openSSL(key), algorithm: algorithm)
+    }
+
     /// Encodes the key as text in `format`, encrypted with `passphrase` unless it is `nil` or empty.
     public func encode(format: PrivateKeyFormat, passphrase: String? = nil) throws -> String {
-        let key = try OpenSSLKey(privateKeyDER: derRepresentation)
+        let key = try KeyMaterial(privateKeyDER: derRepresentation)
         let passphrase = passphrase.flatMap { $0.isEmpty ? nil : $0 }
         switch format {
         case .openSSH:
             return try OpenSSHKeyCodec.encodePrivateKey(key, algorithm: algorithm, passphrase: passphrase)
         case .pem:
-            guard algorithm == AsymmetricCryptography.RSA.self || algorithm is any ECDSAAlgorithm.Type else {
+            guard algorithm == AsymmetricCryptography.RSA.self || algorithm is any ECDSAAlgorithm.Type,
+                  case let .openSSL(openSSLKey) = key else {
                 throw AsymmetricCryptographyError.unsupportedPrivateKeyFormat(format, algorithm)
             }
-            return try key.traditionalPrivateKeyPEM(passphrase: passphrase)
+            return try openSSLKey.traditionalPrivateKeyPEM(passphrase: passphrase)
         case .pkcs8:
             return try key.pkcs8PrivateKeyPEM(passphrase: passphrase)
         }

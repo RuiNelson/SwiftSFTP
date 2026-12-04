@@ -205,73 +205,11 @@ let opensslTarget = Target.target(
     ]
 )
 
-let libssh2ExcludedPaths = [
-    // This target's root also contains other targets and their resources.
-    "Sources/SwiftSFTP",
-    "Sources/SwiftSFTPAVFoundation",
-    "Sources/SwiftSFTPEXIFKit",
-    "Tests",
-    "Documentation",
-    "Scripts",
-    "SampleApp",
-    "TestServer",
-    "Sources/zlib",
-    "Vendor/SwiftSFTP-OpenSSL",
-    "Vendor/zlib",
-    "Vendor/libssh2/.github",
-    "Vendor/libssh2/cmake",
-    "Vendor/libssh2/docs",
-    "Vendor/libssh2/example",
-    "Vendor/libssh2/m4",
-    "Vendor/libssh2/os400",
-    "Vendor/libssh2/tests",
-    "Vendor/libssh2/vms",
-    "Vendor/libssh2/CMakeLists.txt",
-    "Vendor/libssh2/Makefile.am",
-    "Vendor/libssh2/REUSE.toml",
-    "Vendor/libssh2/appveyor.sh",
-    "Vendor/libssh2/configure.ac",
-    "Vendor/libssh2/libssh2.pc.in",
-    "Vendor/libssh2/src/Makefile.am",
-    "Vendor/libssh2/src/Makefile.inc",
-    "Vendor/libssh2/src/libssh2.rc",
-    "Vendor/libssh2/src/libssh2_config_cmake.h.in",
-]
-
-let libssh2Sources = [
-    "Sources/libssh2/server_sign_algorithms.c",
-    "Sources/libssh2/sftp.c",
-    "Sources/libssh2/swiftsftp_bcrypt_pbkdf.c",
-    "Sources/libssh2/transport.c",
-    "Vendor/libssh2/src/agent.c",
-    "Vendor/libssh2/src/bcrypt_pbkdf.c",
-    "Vendor/libssh2/src/chacha.c",
-    "Vendor/libssh2/src/channel.c",
-    "Vendor/libssh2/src/cipher-chachapoly.c",
-    "Vendor/libssh2/src/comp.c",
-    "Vendor/libssh2/src/crypt.c",
-    "Vendor/libssh2/src/global.c",
-    "Vendor/libssh2/src/hostkey.c",
-    "Vendor/libssh2/src/keepalive.c",
-    "Vendor/libssh2/src/kex.c",
-    "Vendor/libssh2/src/knownhost.c",
-    "Vendor/libssh2/src/libgcrypt.c",
-    "Vendor/libssh2/src/mac.c",
-    "Vendor/libssh2/src/mbedtls.c",
-    "Vendor/libssh2/src/misc.c",
-    "Vendor/libssh2/src/openssl.c",
-    "Vendor/libssh2/src/os400qc3.c",
-    "Vendor/libssh2/src/packet.c",
-    "Vendor/libssh2/src/pem.c",
-    "Vendor/libssh2/src/poly1305.c",
-    "Vendor/libssh2/src/publickey.c",
-    "Vendor/libssh2/src/scp.c",
-    "Vendor/libssh2/src/session.c",
-    "Vendor/libssh2/src/userauth.c",
-    "Vendor/libssh2/src/userauth_kbd_packet.c",
-    "Vendor/libssh2/src/version.c",
-    "Vendor/libssh2/src/wincng.c",
-]
+// libssh2 and the zlib it uses on Windows come from the pinned SwiftSFTP-libssh2 submodule: libssh2 from its
+// Vendor/libssh2, the RuiNelson/libssh2 fork that carries SwiftSFTP's changes, and zlib from its Vendor/zlib. SwiftPM
+// compiles them here, with this package's OpenSSLCrypto, instead of resolving that package. Keep these settings in step
+// with its Package.swift.
+let libssh2PackagePath = "Vendor/SwiftSFTP-libssh2"
 
 // Opt-in trait for the methods libssh2 no longer builds by default (see the deprecation notices in its RELEASE-NOTES):
 // SHA-1 key exchange, ssh-rsa and ssh-dss host keys, SHA-1, MD5 and RIPEMD-160 MACs, MD5-encrypted PEM keys, and the
@@ -293,15 +231,12 @@ let legacyAlgorithmDefines = [
 ]
 
 let libssh2CSettings: [CSetting] = [
-    .headerSearchPath("Vendor/libssh2/include"),
-    .headerSearchPath("Vendor/libssh2/src"),
-    // Select our qualified backend before another SDK's openssl/ headers.
-    .headerSearchPath("Sources/libssh2/openssl"),
-    .define("HAVE_CONFIG_H"),
+    .define("LIBSSH2_OPENSSL"),
+    // The fork's openssl.h then includes <SwiftSFTP_OpenSSL/...>, never another SDK's openssl/ headers.
+    .define("LIBSSH2_SWIFTSFTP_OPENSSL"),
     .define("HAVE_INTTYPES_H"),
     .define("HAVE_SELECT"),
     .define("HAVE_SNPRINTF"),
-    .define("LIBSSH2_OPENSSL"),
     // Without POSIX headers or fcntl(): Windows has none of them, and libssh2 falls back to Winsock and its own
     // gettimeofday().
     .define("HAVE_GETTIMEOFDAY", .when(platforms: posixPlatforms)),
@@ -316,13 +251,11 @@ let libssh2CSettings: [CSetting] = [
     .define("_WINSOCK_DEPRECATED_NO_WARNINGS", .when(platforms: windowsPlatforms)),
 ] + legacyAlgorithmDefines.map { .define($0, .when(traits: [legacyAlgorithmsTrait])) }
 
-// zlib, compiled from the pinned Vendor/zlib submodule where the system has none (Windows). The sources are one-line
-// forwarders into the submodule, which stays unmodified, and zlib.h and zconf.h are forwarded the same way, because the
-// submodule has no include directory of its own. libssh2 builds it only on Windows; the other platforms link the
-// system's zlib.
+// zlib has no include directory of its own, so the submodule's Sources/SwiftSFTPZlib holds one-line forwarders into its
+// unmodified Vendor/zlib. libssh2 builds it only on Windows; the other platforms link the system's zlib.
 let zlibTarget = Target.target(
     name: "SwiftSFTPZlib",
-    path: "Sources/zlib",
+    path: "\(libssh2PackagePath)/Sources/SwiftSFTPZlib",
     publicHeadersPath: "include",
     cSettings: [
         .define("_CRT_SECURE_NO_WARNINGS", .when(platforms: windowsPlatforms)),
@@ -336,10 +269,20 @@ let libssh2Target = Target.target(
         "OpenSSLCrypto",
         .target(name: "SwiftSFTPZlib", condition: .when(platforms: windowsPlatforms)),
     ],
-    path: ".",
-    exclude: libssh2ExcludedPaths,
-    sources: libssh2Sources,
-    publicHeadersPath: "Sources/libssh2/include",
+    path: "\(libssh2PackagePath)/Vendor/libssh2",
+    exclude: [
+        // bcrypt_pbkdf.c includes blowfish.c.
+        "src/blowfish.c",
+        // The fork's own build files and notes.
+        "src/CMakeLists.txt",
+        "src/HACKING-CRYPTO.md",
+        "src/Makefile.am",
+        "src/Makefile.inc",
+        "src/libssh2.rc",
+        "src/libssh2_config_cmake.h.in",
+    ],
+    sources: ["src"],
+    publicHeadersPath: "include",
     cSettings: libssh2CSettings,
     linkerSettings: [
         .linkedLibrary("z", .when(platforms: posixPlatforms)),

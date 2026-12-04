@@ -9,6 +9,8 @@ public enum LibSSH2HostKeyType: CaseIterable {
     case ecdsa384
     case ecdsa521
     case ed25519
+    /// The ML-DSA-44 + Ed25519 composite key `ssh-mldsa44-ed25519`.
+    case mldsa44Ed25519
 
     var libssh2Value: Int32 {
         switch self {
@@ -19,6 +21,7 @@ public enum LibSSH2HostKeyType: CaseIterable {
         case .ecdsa384: libssh2.LIBSSH2_HOSTKEY_TYPE_ECDSA_384
         case .ecdsa521: libssh2.LIBSSH2_HOSTKEY_TYPE_ECDSA_521
         case .ed25519: libssh2.LIBSSH2_HOSTKEY_TYPE_ED25519
+        case .mldsa44Ed25519: libssh2.LIBSSH2_HOSTKEY_TYPE_MLDSA44_ED25519
         }
     }
 

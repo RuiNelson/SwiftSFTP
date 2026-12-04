@@ -593,10 +593,7 @@ struct ReferenceCacheIntegrationTests {
             _ = try await readRemoteFile(client, path: destination)
 
             // The cache resolves the destination over its control connection, which the stalled server keeps waiting.
-            // Each connection is relayed one more answer after the stall: spend them.
             wedged.proxy.stall()
-            _ = try await client.realPath(path: ".")
-            _ = try await control.realPath(path: ".")
 
             let before = await cache.changeLog.clock
             let rename = Task {

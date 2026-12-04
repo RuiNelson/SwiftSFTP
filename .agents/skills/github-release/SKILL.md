@@ -44,11 +44,13 @@ SwiftSFTP/SwiftSMB skills; only `Project Conventions` differs between them.
 - Build: `swift build --scratch-path /private/tmp/SwiftSFTP-NG-test --traits EXIFKit`.
 - Test: `swift test --scratch-path /private/tmp/SwiftSFTP-NG-test --traits EXIFKit`. Integration tests need the Docker
   test server (`Scripts/test-server-up.sh`; see `Documentation/TestServerInfo.md`).
-- Vendored sources: OpenSSL comes from the pinned `Vendor/SwiftSFTP-OpenSSL` submodule and libssh2 from
-  `Vendor/libssh2`; keep both read-only. Before releasing, verify the generated sources match their pins (the
-  OpenSSL check first needs `git -C Vendor/SwiftSFTP-OpenSSL submodule update --init --checkout Vendor/openssl`):
+- Vendored sources: OpenSSL comes from the pinned `Vendor/SwiftSFTP-OpenSSL` submodule, and libssh2 and zlib from the
+  pinned `Vendor/SwiftSFTP-libssh2` submodule (libssh2 from the RuiNelson/libssh2 fork in its `Vendor/libssh2`); keep
+  both read-only here. Before releasing, verify the generated sources
+  match their pins (the OpenSSL check first needs
+  `git -C Vendor/SwiftSFTP-OpenSSL submodule update --init --checkout Vendor/openssl`):
   `python3 Vendor/SwiftSFTP-OpenSSL/Scripts/generate-openssl-sources.py --check`,
-  `python3 Scripts/update-openssl-manifest.py --check`, `python3 Scripts/generate-libssh2-backend.py --check`, and
+  `python3 Scripts/update-openssl-manifest.py --check`, and
   `bash Tests/Packaging/CryptoIsolation/check-header-isolation.sh`. Confirm the OpenSSL pin is a stable release:
   `PRE_RELEASE_TAG` in `Vendor/SwiftSFTP-OpenSSL/Vendor/openssl/VERSION.dat` must be empty.
 - Version snippets: `README.md` and `Documentation/`.

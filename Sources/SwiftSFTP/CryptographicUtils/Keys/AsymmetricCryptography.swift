@@ -15,68 +15,6 @@ import Foundation
 public enum AsymmetricCryptography {
 }
 
-// MARK: - Algorithms
-
-/// An asymmetric signature algorithm whose keys SwiftSFTP can generate, import, and export.
-///
-/// A key's algorithm is one of these types, as ``PrivateKey/algorithm`` and ``PublicKey/algorithm`` report it:
-///
-/// ```swift
-/// if key.algorithm == AsymmetricCryptography.EdDSA.Ed25519.self { … }
-/// ```
-public protocol AsymmetricAlgorithm: Sendable {
-    static var displayName: String { get }
-    
-    /// Generates a new random key pair.
-    static func generateKeyPair() throws -> AsymmetricKeyPair
-
-    /// Returns the key pair for `privateKey`, which must be of this algorithm.
-    static func derivePublicKey(from privateKey: PrivateKey) throws -> AsymmetricKeyPair
-
-    /// The OpenSSH key type name (for example `ssh-ed25519`), or `nil` when OpenSSH does not define keys of this
-    /// algorithm.
-    static var openSSHName: String? { get }
-
-    /// Whether SSH authenticates with keys of this algorithm, as user keys and host keys alike.
-    ///
-    /// A key of such an algorithm can still be refused, as an RSA key with a small modulus is; see
-    /// ``PublicKey/validForSSHAuth``.
-    static var canBeUsedForSSHAuth: Bool { get }
-
-    /// Whether the linked OpenSSL can generate and parse keys of this algorithm.
-    ///
-    /// Every algorithm is available with the OpenSSL SwiftSFTP compiles. ML-DSA and SLH-DSA need OpenSSL 3.5 or later,
-    /// which a system OpenSSL on Linux may not provide.
-    static var isAvailable: Bool { get }
-}
-
-public extension AsymmetricAlgorithm {
-    static func generateKeyPair() throws -> AsymmetricKeyPair {
-        try AsymmetricKeyPair(privateKey: PrivateKey(key: OpenSSLKey.generate(self), algorithm: self))
-    }
-
-    static func derivePublicKey(from privateKey: PrivateKey) throws -> AsymmetricKeyPair {
-        guard privateKey.algorithm == self else {
-            throw AsymmetricCryptographyError.algorithmMismatch(expected: self, actual: privateKey.algorithm)
-        }
-        return .init(privateKey: privateKey)
-    }
-
-    /// `nil`: OpenSSH defines no keys of this algorithm.
-    static var openSSHName: String? {
-        nil
-    }
-
-    /// Whether OpenSSH defines keys of this algorithm, which is when it has an ``openSSHName``.
-    static var canBeUsedForSSHAuth: Bool {
-        openSSHName != nil
-    }
-
-    static var isAvailable: Bool {
-        OpenSSLKey.isAvailable(self)
-    }
-}
-
 public extension AsymmetricCryptography {
     /// Edwards-curve Digital Signature Algorithm (RFC 8032).
     enum EdDSA {
@@ -161,6 +99,108 @@ public extension AsymmetricCryptography {
         }
     }
 
+    /// Composite signatures, which pair a post-quantum algorithm with a traditional one (RFC 10073). A composite
+    /// signature is valid only when both component signatures are, so it stays secure while either algorithm does.
+    enum Composite {
+        /// ML-DSA-44 with Ed25519 (`ssh-mldsa44-ed25519`; RFC 10073 `id-MLDSA44-Ed25519-SHA512`). Requires OpenSSL
+        /// 3.5 or later at runtime.
+        ///
+        /// PKCS#8 and PEM `PUBLIC KEY` encodings use RFC 10073's: the private key is the ML-DSA-44 seed followed by the
+        /// Ed25519 private key, and the public key the ML-DSA-44 public key followed by the Ed25519 public key.
+        public enum MLDSA44Ed25519: CompositeAlgorithm {
+            public static let displayName: String = "ML-DSA-44-Ed25519"
+            public static let openSSHName: String? = "ssh-mldsa44-ed25519"
+
+            public static func generateKeyPair() throws -> AsymmetricKeyPair {
+                try AsymmetricKeyPair(privateKey: PrivateKey(
+                    key: .mlDSA44Ed25519(MLDSA44Ed25519Key.generate()),
+                    algorithm: self
+                ))
+            }
+
+            public static var isAvailable: Bool {
+                MLDSA44Ed25519Key.isAvailable
+            }
+
+            public static var classicalAlgorithm: any AsymmetricAlgorithm.Type {
+                EdDSA.Ed25519.self
+            }
+
+            public static var postQuantumAlgorithm: any AsymmetricAlgorithm.Type {
+                MLDSA.MLDSA44.self
+            }
+
+            public static func decompose(_ keyPair: AsymmetricKeyPair) throws
+            -> (classical: AsymmetricKeyPair, postQuantum: AsymmetricKeyPair) {
+                guard keyPair.algorithm == self else {
+                    throw AsymmetricCryptographyError.algorithmMismatch(expected: self, actual: keyPair.algorithm)
+                }
+                let (mlDSA, ed25519) = try MLDSA44Ed25519Key(privateKeyDER: keyPair.privateKey.derRepresentation)
+                    .components()
+                return try (
+                    AsymmetricKeyPair(privateKey: PrivateKey(key: ed25519, algorithm: classicalAlgorithm)),
+                    AsymmetricKeyPair(privateKey: PrivateKey(key: mlDSA, algorithm: postQuantumAlgorithm))
+                )
+            }
+
+            public static func decompose(_ publicKey: PublicKey) throws
+            -> (classical: PublicKey, postQuantum: PublicKey) {
+                guard publicKey.algorithm == self else {
+                    throw AsymmetricCryptographyError.algorithmMismatch(expected: self, actual: publicKey.algorithm)
+                }
+                let (mlDSA, ed25519) = try MLDSA44Ed25519Key(publicKeyDER: publicKey.derRepresentation).components()
+                return try (
+                    PublicKey(key: .openSSL(ed25519), algorithm: classicalAlgorithm),
+                    PublicKey(key: .openSSL(mlDSA), algorithm: postQuantumAlgorithm)
+                )
+            }
+
+            /// Joins an Ed25519 key pair and an ML-DSA-44 key pair; the ML-DSA-44 private key must include its seed
+            /// (see ``AsymmetricCryptographyError/seedUnavailable``).
+            public static func compose(
+                classical: AsymmetricKeyPair,
+                postQuantum: AsymmetricKeyPair
+            ) throws -> AsymmetricKeyPair {
+                try checkComponents(classical: classical.algorithm, postQuantum: postQuantum.algorithm)
+                let ed25519 = try OpenSSLKey(privateKeyDER: classical.privateKey.derRepresentation)
+                let mlDSA = try OpenSSLKey(privateKeyDER: postQuantum.privateKey.derRepresentation)
+                guard let seed = mlDSA.mlDSASeed() else { throw AsymmetricCryptographyError.seedUnavailable }
+
+                let key = try MLDSA44Ed25519Key(privateKey: seed + ed25519.rawPrivateKey())
+                // The seed must give the ML-DSA-44 key it came with.
+                guard try key.publicKey == mlDSA.rawPublicKey() + ed25519.rawPublicKey() else {
+                    throw AsymmetricCryptographyError.invalidKeyData
+                }
+                return try AsymmetricKeyPair(privateKey: PrivateKey(key: .mlDSA44Ed25519(key), algorithm: self))
+            }
+
+            public static func compose(classical: PublicKey, postQuantum: PublicKey) throws -> PublicKey {
+                try checkComponents(classical: classical.algorithm, postQuantum: postQuantum.algorithm)
+                let key = try MLDSA44Ed25519Key(
+                    publicKey: postQuantum.openSSLKey().rawPublicKey() + classical.openSSLKey().rawPublicKey()
+                )
+                return try PublicKey(key: .mlDSA44Ed25519(key), algorithm: self)
+            }
+
+            /// Throws ``AsymmetricCryptographyError/algorithmMismatch(expected:actual:)`` unless the components are of
+            /// ``classicalAlgorithm`` and ``postQuantumAlgorithm``.
+            private static func checkComponents(
+                classical: any AsymmetricAlgorithm.Type,
+                postQuantum: any AsymmetricAlgorithm.Type
+            ) throws {
+                guard classical == classicalAlgorithm else {
+                    throw AsymmetricCryptographyError.algorithmMismatch(expected: classicalAlgorithm, actual: classical)
+                }
+                guard postQuantum == postQuantumAlgorithm else {
+                    throw AsymmetricCryptographyError.algorithmMismatch(
+                        expected: postQuantumAlgorithm,
+                        actual: postQuantum
+                    )
+                }
+            }
+        }
+    }
+
     /// Stateless Hash-Based Digital Signature Algorithm (FIPS 205). Requires OpenSSL 3.5 or later at runtime.
     ///
     /// `s` parameter sets produce small signatures slowly; `f` parameter sets sign fast with larger signatures.
@@ -240,6 +280,7 @@ public extension AsymmetricCryptography {
         MLDSA.MLDSA44.self,
         MLDSA.MLDSA65.self,
         MLDSA.MLDSA87.self,
+        Composite.MLDSA44Ed25519.self,
         SLHDSA.SHA2_128s.self,
         SLHDSA.SHA2_128f.self,
         SLHDSA.SHA2_192s.self,

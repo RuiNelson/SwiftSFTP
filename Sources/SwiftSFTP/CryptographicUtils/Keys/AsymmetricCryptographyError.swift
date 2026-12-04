@@ -22,6 +22,8 @@ public enum AsymmetricCryptographyError: Error, Equatable, Sendable, CustomStrin
     /// The OpenSSH key is encrypted with a cipher or KDF SwiftSFTP does not support, or asks for more bcrypt rounds
     /// than the 1024 SwiftSFTP runs; carries a description.
     case unsupportedEncryption(String)
+    /// The ML-DSA private key holds only its expanded form, without the seed a composite key needs.
+    case seedUnavailable
     /// OpenSSL failed unexpectedly; carries its error queue.
     case openSSLFailure(String)
 
@@ -45,6 +47,8 @@ public enum AsymmetricCryptographyError: Error, Equatable, Sendable, CustomStrin
             "Incorrect passphrase"
         case let .unsupportedEncryption(name):
             "Unsupported key encryption: \(name)"
+        case .seedUnavailable:
+            "The ML-DSA private key does not include its seed"
         case let .openSSLFailure(message):
             "OpenSSL failure: \(message)"
         }
@@ -69,7 +73,7 @@ public enum AsymmetricCryptographyError: Error, Equatable, Sendable, CustomStrin
         case let (.invalidKeySize(lhs), .invalidKeySize(rhs)):
             lhs == rhs
         case (.invalidKeyData, .invalidKeyData), (.passphraseRequired, .passphraseRequired),
-             (.incorrectPassphrase, .incorrectPassphrase):
+             (.incorrectPassphrase, .incorrectPassphrase), (.seedUnavailable, .seedUnavailable):
             true
         case let (.unsupportedEncryption(lhs), .unsupportedEncryption(rhs)):
             lhs == rhs

@@ -125,30 +125,45 @@ The prepared OpenSSL sources build on Windows with the defines OpenSSL's own `Co
 random generator seeds from `BCryptGenRandom`. `Package.swift` links `ws2_32`, `crypt32`, `advapi32`, `user32` and
 `bcrypt`. libssh2 is built without its POSIX `HAVE_*` defines there, and its own Winsock code paths apply.
 
-Windows has no system zlib. SSH compression is built from `Vendor/zlib` (madler/zlib, a stable release tag), compiled as
-the `SwiftSFTPZlib` target: its sources and its `zlib.h` and `zconf.h` are one-line forwarders in `Sources/zlib` into the
-unmodified submodule, because the submodule has no include directory. Only libssh2's Windows build depends on the
-target; the other platforms link the system's zlib. To update zlib, check out the new release tag in `Vendor/zlib`,
-confirm the forwarders still name its source files, and run `CompressionTests`.
+Windows has no system zlib. SSH compression is built from an unmodified copy of zlib (madler/zlib, a stable release
+tag) in the pinned `Vendor/SwiftSFTP-libssh2` submodule, at `Vendor/zlib`, compiled as the `SwiftSFTPZlib` target:
+its sources and its `zlib.h` and `zconf.h` are one-line forwarders in the submodule's `Sources/SwiftSFTPZlib`, because
+zlib has no include directory. Only libssh2's Windows build depends on the target; the other platforms link the system's zlib.
+zlib is updated in [SwiftSFTP-libssh2](https://github.com/RuiNelson/SwiftSFTP-libssh2); after moving the submodule
+here, run `CompressionTests`.
 
-## Directional SSH compression
+## libssh2 changes
 
-`Sources/libssh2/transport.c` is generated from the pinned libssh2 source. Its incoming packet decompression checks
-the remote endpoint's negotiated algorithm, so server-to-client compression can work independently of the
-client-to-server preference. The pinned upstream source checks the local endpoint in that decision, which prevents
-SFTP initialization when only incoming traffic is compressed.
+libssh2 is compiled from [RuiNelson/libssh2](https://github.com/RuiNelson/libssh2), a fork of upstream pinned in
+`Vendor/SwiftSFTP-libssh2/Vendor/libssh2`. The changes SwiftSFTP needs are commits in the fork, each a small change to
+upstream's files, with the upstream license preserved. SwiftPM compiles the fork's `src/` and `include/` as they are.
+The sections below describe them; when taking a newer upstream, rebase the fork's commits onto it and drop any that
+upstream has made unnecessary.
 
-`Scripts/generate-libssh2-backend.py` prepares and verifies this transport adapter alongside the qualified OpenSSL
-header. The upstream license is preserved. Regenerate the adapters after changing the libssh2 pin; `--check`
-verifies the exact source and adjustment in CI. The generator also accepts an upstream source that already contains
-the correction. `Tests/SwiftSFTPTests/SFTPClient/Compression.swift` exercises preference order, all four directional
-combinations, file transfers, and fork inheritance against the Docker test server.
+Upstream's incoming packet decompression already checks the remote endpoint's negotiated algorithm, so
+server-to-client compression works independently of the client-to-server preference.
+`Tests/SwiftSFTPTests/SFTPClient/Compression.swift` exercises preference order, all four directional combinations,
+file transfers, and fork inheritance against the Docker test server.
 
-## Interrupted sends during teardown
+### Package-qualified OpenSSL headers
 
-The transport adapter also clears a pending outgoing packet when retrying it fails with a fatal socket-send error.
-Upstream retains that packet, so every call with a different packet returns `EAGAIN` before touching the socket,
-including the channel-close calls needed to free the session.
+With `LIBSSH2_SWIFTSFTP_OPENSSL` defined, the fork's `src/openssl.h` includes OpenSSL as `<SwiftSFTP_OpenSSL/...>`
+instead of `<openssl/...>`, so another `openssl/` tree earlier in the search path (Xcode's shared include directory can
+contain one) is never used. Builds without the define are unchanged.
+`Tests/Packaging/CryptoIsolation/check-header-isolation.sh` checks it.
+
+### SwiftSFTP accessors
+
+`include/libssh2_swiftsftp.h` and `src/swiftsftp.c` add two functions that upstream keeps internal:
+`libssh2_session_server_sign_algorithms()` returns the RFC 8308 `server-sig-algs` list, used to choose among several
+user keys, and `libssh2_swiftsftp_bcrypt_pbkdf()` derives the key of passphrase-protected OpenSSH private keys, which
+OpenSSL cannot. `include/module.modulemap` exposes them in the `libssh2` module with the SFTP and public key headers.
+
+### Interrupted sends during teardown
+
+`src/transport.c` clears a pending outgoing packet when retrying it fails with a fatal socket-send error. Upstream
+retains that packet, so every call with a different packet returns `EAGAIN` before touching the socket, including the
+channel-close calls needed to free the session.
 
 After shutting down the socket, `SFTPClient` re-enters an interrupted write once. The fatal send releases the pending
 transport packet; the normal handle, SFTP, and session cleanup paths can then free their resources locally. A short
@@ -156,31 +171,30 @@ timeout alone would return without freeing them. `WriteAheadTests.closeWithHalfS
 throughout cancellation and teardown and checks that closing succeeds within its budget, including when
 `operationsTimeOut` is infinite.
 
-The generator verifies the exact fatal-send patch site as well as the decompression correction. If upstream changes
-that code, review the remaining corrections before dropping the transport adapter. Regenerate it with
-`python3 Scripts/generate-libssh2-backend.py` and verify it with `--check`.
+### Waiting while a packet is half sent (Windows)
 
-## Waiting while a packet is half sent (Windows)
-
-On Windows the transport adapter also makes a pending packet that the socket will not take wait for the socket to take
+On Windows, `src/transport.c` also makes a pending packet that the socket will not take wait for the socket to take
 data and nothing else. Upstream leaves libssh2's inbound wait bit set from an earlier read that ended in EAGAIN, and
 clears it only on the next read. While a packet is half sent nothing reads, so any unread server data (an SFTP status, a
 window adjustment) made the wait return at once and a blocking call spun until its timeout. The change is inside
-`#ifdef _WIN32`, so the other platforms keep upstream's behaviour; the generator checks the exact patch site.
+`#ifdef _WIN32`, so the other platforms keep upstream's behaviour.
 `WriteAheadTests.halfSentPacketTimesOutWithoutSpinning` measures it, and `SWIFTSFTP_SPIN_PROBE=1` prints the wait
 directions, the unread bytes and the socket's readiness around its timed call.
 
-## Per-handle SFTP read state
+### Known-host checks with raw keys
 
-`Sources/libssh2/sftp.c` and `Sources/libssh2/sftp.h` are generated from the pinned libssh2 sources by the same script.
+Upstream's `knownhost_check()` compares keys with `memcmp()` and the key length since libssh2 commit 44cd1c28, but
+kept the raw key's length after converting a raw key to base64. Every check with `LIBSSH2_KNOWNHOST_KEYENC_RAW`, the
+form `SFTPClient` uses for the server's host key, then reported a mismatch. The fork's `src/knownhost.c` compares at the
+base64 length. The known-host tests in `Tests/SwiftSFTPTests/SFTPClient/HostkeyAndAuth.swift` cover it.
+
+### Per-handle SFTP read state
+
 Upstream, `sftp_read()` keeps the state of an interrupted call in the SFTP session, shared by every handle. A read
 that is cancelled or times out while waiting for responses leaves that state mid-call, and `libssh2_sftp_seek64()` does
 not reset it. The next read on a handle with nothing in flight then failed with `sftp_read() internal error`. That
-handle is either the same one after a seek or another handle of the client. The adapter keeps the state in each file
-handle and resets it when a seek discards the pending requests.
-
-The generator stops if the pinned source changes around the patched lines, or if upstream already keeps the state per
-handle. In that case, drop the adapter and compile `Vendor/libssh2/src/sftp.c` again.
+handle is either the same one after a seek or another handle of the client. The fork's `src/sftp.c` and `src/sftp.h`
+keep the state in each file handle and reset it when a seek discards the pending requests.
 `Tests/SwiftSFTPTests/SFTPClient/AbandonedRead.swift` cancels or times out a read on a stalled connection, then reads
 after a seek, on another handle, and on the same handle from its position.
 
@@ -209,13 +223,16 @@ Then update this repository:
    `Package.swift`, so it can be evaluated without reading the submodule's files.
    Its SHA-256 stamp identifies the snapshot. Commit this manifest block and the
    submodule pin together.
-3. When libssh2 changes, also run `python3 Scripts/generate-libssh2-backend.py`.
+3. libssh2 is maintained in [SwiftSFTP-libssh2](https://github.com/RuiNelson/SwiftSFTP-libssh2), which pins the
+   [RuiNelson/libssh2](https://github.com/RuiNelson/libssh2) fork with the changes described above in its
+   `Vendor/libssh2`, and zlib in its `Vendor/zlib`. To take a new version, check out the verified commit in
+   `Vendor/SwiftSFTP-libssh2` and run `git submodule update --init --recursive`. If its target settings changed,
+   copy them into this `Package.swift`.
 4. Verify the prepared files and build/test both the library and consumer:
 
    ```sh
    python3 Vendor/SwiftSFTP-OpenSSL/Scripts/generate-openssl-sources.py --check
    python3 Scripts/update-openssl-manifest.py --check
-   python3 Scripts/generate-libssh2-backend.py --check
    bash Tests/Packaging/CryptoIsolation/check-header-isolation.sh
    swift build --scratch-path /private/tmp/SwiftSFTP-source-build
    swift test --scratch-path /private/tmp/SwiftSFTP-source-test

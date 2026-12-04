@@ -27,7 +27,7 @@ Whether you need to quickly upload files, manage a remote filesystem, or build a
 - **Shell Agent**: Server-side copy, move, concatenation, hash, archive, download, nanosecond-resolution `stat` and related work over a persistent shell on the same session, without hauling the payload over the network; see [Shell Agent](Documentation/ShellAgent.md).
 - **AVFoundation Playback**: The optional `SwiftSFTPAVFoundation` product streams remote media into `AVPlayer` over one connection or a swarm, with seeking, parallel reads and read-ahead; see [AVFoundation Playback](#avfoundation-playback).
 - **EXIF Metadata**: The optional `SwiftSFTPEXIFKit` product reads, edits and removes the EXIF of remote images with [EXIFKit](https://github.com/RuiNelson/EXIFKit), reading only the byte ranges that hold metadata; see [EXIF Metadata](#exif-metadata).
-- **Cryptographic Utilities**: OpenSSL helpers to validate user keys and `known_hosts` host keys, plus key generation and conversion for Ed25519, Ed448, ECDSA, RSA, ML-DSA and SLH-DSA; see [Cryptographic Utilities](Documentation/CryptographicUtils.md).
+- **Cryptographic Utilities**: OpenSSL helpers to validate user keys and `known_hosts` host keys, plus key generation and conversion for Ed25519, Ed448, ECDSA, RSA, ML-DSA, SLH-DSA and the post-quantum ML-DSA-44 + Ed25519 composite (`ssh-mldsa44-ed25519`), which also authenticates as a user and host key; see [Cryptographic Utilities](Documentation/CryptographicUtils.md).
 - **Low-Level Access**: Fully exposed `libssh2` wrappers (Layer 0), allowing users to expand functionality or perform other non-SFTP related SSH tasks.
 
 ## Cookbook
@@ -287,7 +287,7 @@ The first build compiles OpenSSL; subsequent builds are incremental.
 Libssh2 is built with SSH zlib compression support and links the platform's `libz`.
 Apple SDKs, the Android NDK and Swift's Static Linux SDK (musl) provide it; glibc Linux builds require the zlib development
 package (for example, `sudo apt-get install zlib1g-dev` on Debian/Ubuntu). Windows has no system zlib,
-so SwiftPM compiles the pinned [zlib](https://github.com/madler/zlib) source (`Vendor/zlib`, under the zlib license)
+so SwiftPM compiles the pinned [zlib](https://github.com/madler/zlib) source (`Vendor/SwiftSFTP-libssh2/Vendor/zlib`, under the zlib license)
 into SwiftSFTP, and Windows consumers need nothing installed.
 Compression is disabled by default per session. Configure it with `compressionPreference` when creating an
 `SFTPClient`; see [SSH compression](Documentation/UserGuide.md#ssh-compression). Layer 0 callers can enable it with
@@ -459,7 +459,7 @@ SwiftSFTP depends on the following libraries. Their licenses apply when you use 
 | Component | Role | License | Source |
 | --- | --- | --- | --- |
 | **SwiftSFTP** | This package | [Apache License 2.0](LICENSE) | [LICENSE](LICENSE) |
-| **libssh2** | SSH/SFTP protocol (vendored C sources) | [BSD-3-Clause](Vendor/libssh2/COPYING) | [Vendor/libssh2/COPYING](Vendor/libssh2/COPYING) |
+| **libssh2** | SSH/SFTP protocol (vendored C sources from a fork, compiled by SwiftPM) | [BSD-3-Clause](https://github.com/RuiNelson/libssh2/blob/main/COPYING) | [SwiftSFTP-libssh2](https://github.com/RuiNelson/SwiftSFTP-libssh2) |
 | **OpenSSL** | Cryptography (pinned source snapshot, compiled by SwiftPM) | [Apache License 2.0](https://github.com/RuiNelson/SwiftSFTP-OpenSSL/blob/main/Sources/OpenSSLCrypto/LICENSE.txt) | [SwiftSFTP-OpenSSL](https://github.com/RuiNelson/SwiftSFTP-OpenSSL) |
 | **PathWorks** | Path utilities (SwiftPM dependency) | [MIT](https://github.com/RuiNelson/PathWorks/blob/main/LICENSE) | [PathWorks](https://github.com/RuiNelson/PathWorks) |
 

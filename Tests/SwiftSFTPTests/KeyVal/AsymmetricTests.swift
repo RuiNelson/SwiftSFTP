@@ -14,18 +14,30 @@ struct AsymmetricTests {
         AC.ECDSA.P384.self,
         AC.ECDSA.P521.self,
         AC.RSA.self,
+        AC.Composite.MLDSA44Ed25519.self,
     ]
 
     /// Algorithms every supported OpenSSL (3.0 or later) provides.
-    private static let classicAlgorithms: [any AsymmetricAlgorithm.Type] = [AC.EdDSA.Ed448.self] + openSSHAlgorithms
+    private static let classicAlgorithms: [any AsymmetricAlgorithm.Type] = [
+        AC.EdDSA.Ed448.self,
+        AC.EdDSA.Ed25519.self,
+        AC.ECDSA.P256.self,
+        AC.ECDSA.P384.self,
+        AC.ECDSA.P521.self,
+        AC.RSA.self,
+    ]
 
-    /// Algorithms the linked OpenSSL provides: all of them with the bundled OpenSSL, but not ML-DSA or SLH-DSA with a
-    /// system OpenSSL on Linux older than 3.5.
+    /// Algorithms the linked OpenSSL provides: all of them with the bundled OpenSSL, but not ML-DSA (composite
+    /// ML-DSA-44 + Ed25519 included) or SLH-DSA with a system OpenSSL on Linux older than 3.5.
     ///
     /// A closure, not a key path: `\.isAvailable` through `any AsymmetricAlgorithm.Type` crashes the Swift 6.4
     /// compiler.
     // swiftformat:disable:next preferKeyPath
     private static let availableAlgorithms = AC.allAlgorithms.filter { $0.isAvailable }
+
+    /// The OpenSSH algorithms the linked OpenSSL provides.
+    // swiftformat:disable:next preferKeyPath
+    private static let availableOpenSSHAlgorithms = openSSHAlgorithms.filter { $0.isAvailable }
 
     /// Whether the tests link the OpenSSL bundled with SwiftSFTP rather than the system's, as on Linux.
     private static let usesBundledOpenSSL: Bool = {
@@ -47,7 +59,7 @@ struct AsymmetricTests {
 
     @Test("allAlgorithms lists each algorithm once, and only the OpenSSH ones have an OpenSSH name")
     func allAlgorithms() {
-        #expect(Set(AC.allAlgorithms.map(ObjectIdentifier.init)).count == 21)
+        #expect(Set(AC.allAlgorithms.map(ObjectIdentifier.init)).count == 22)
         // swiftformat:disable:next preferKeyPath
         #expect(AC.allAlgorithms.filter { $0.canBeUsedForSSHAuth }.map(ObjectIdentifier.init)
             == Self.openSSHAlgorithms.map(ObjectIdentifier.init))
@@ -58,6 +70,7 @@ struct AsymmetricTests {
             "ecdsa-sha2-nistp384",
             "ecdsa-sha2-nistp521",
             "ssh-rsa",
+            "ssh-mldsa44-ed25519",
         ])
         for algorithm in AC.allAlgorithms {
             #expect(algorithm.canBeUsedForSSHAuth == (algorithm.openSSHName != nil))
@@ -129,7 +142,7 @@ struct AsymmetricTests {
         #expect(try PublicKey(string: pem) == publicKey)
     }
 
-    @Test("OpenSSH round trip, plain and encrypted", arguments: openSSHAlgorithms)
+    @Test("OpenSSH round trip, plain and encrypted", arguments: availableOpenSSHAlgorithms)
     func openSSHRoundTrip(algorithm: any AsymmetricAlgorithm.Type) async throws {
         let pair = try await TestKeyPairs.shared(algorithm)
 

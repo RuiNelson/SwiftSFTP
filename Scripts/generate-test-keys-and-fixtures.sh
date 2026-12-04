@@ -142,6 +142,46 @@ generate_key_pair p384 PEM -t ecdsa -b 384
 generate_key_pair p521 PEM -t ecdsa -b 521
 generate_key_pair ed25519 PKCS8 -t ed25519
 
+# ML-DSA-44 + Ed25519 composite keys exist only in OpenSSH's format, so there are no PEM or PKCS#8 files for them.
+# OpenSSH names them ssh-mldsa44-ed25519 from 10.6; older ssh-keygen builds that know them only as
+# ssh-mldsa44-ed25519@openssh.com write keys that the test server rejects. Without a recent enough ssh-keygen on the
+# host, use the one in the test server's base image. Where neither is available (CI runners without Docker), keep the
+# committed key pair, which is independent of every other key.
+generate_mldsa44_ed25519_key_pair() {
+  local private_name="mldsa44ed25519-private-openssh-clear"
+  local public_name="mldsa44ed25519-public-openssh-clear"
+
+  if ssh -Q key 2>/dev/null | grep -qx "ssh-mldsa44-ed25519"; then
+    ssh-keygen -t mldsa44-ed25519 -C "" -f "$KEYPAIRS/$private_name" -N "" -q
+    mv "$KEYPAIRS/$private_name.pub" "$KEYPAIRS/$public_name"
+    return
+  fi
+
+  if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
+    local name
+    for name in "$private_name" "$public_name"; do
+      git show "HEAD:TestServer/KeyPairs/$name" >"$KEYPAIRS/$name" 2>/dev/null || {
+        echo "ssh-keygen does not support ssh-mldsa44-ed25519, Docker is unavailable, and HEAD has no $name" >&2
+        exit 1
+      }
+    done
+    chmod 600 "$KEYPAIRS/$private_name"
+    echo "warning: ssh-keygen does not support ssh-mldsa44-ed25519 and Docker is unavailable;" \
+      "keeping the committed ML-DSA-44 + Ed25519 key pair" >&2
+    return
+  fi
+  docker run --rm -v "$KEYPAIRS:/keys" debian:testing bash -c "
+    set -euo pipefail
+    apt-get update -qq >/dev/null
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssh-client >/dev/null
+    ssh-keygen -t mldsa44-ed25519 -C '' -f /keys/$private_name -N '' -q
+    mv /keys/$private_name.pub /keys/$public_name
+    chown $(id -u):$(id -g) /keys/$private_name /keys/$public_name
+  "
+}
+
+generate_mldsa44_ed25519_key_pair
+
 python3 - <<'PY' "$FIXTURES/DEADBEAF.bin" "$FIXTURES/SMALL.bin" "$FIXTURES/TINY.bin"
 import pathlib
 import sys

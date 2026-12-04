@@ -17,8 +17,8 @@ public struct PublicKey: Sendable, Hashable, Codable {
     private static let sshRSAModulusBits = 1024 ... 16384
 
     /// Whether OpenSSH accepts the key, for user authentication and host keys alike: an algorithm SSH defines (Ed25519,
-    /// ECDSA over P-256 / P-384 / P-521, or RSA; see ``AsymmetricAlgorithm/canBeUsedForSSHAuth``), and, for RSA, a
-    /// modulus of 1024 to 16384 bits and a public exponent above 1.
+    /// ECDSA over P-256 / P-384 / P-521, RSA, or ML-DSA-44 + Ed25519; see ``AsymmetricAlgorithm/canBeUsedForSSHAuth``),
+    /// and, for RSA, a modulus of 1024 to 16384 bits and a public exponent above 1.
     public var validForSSHAuth: Bool {
         guard algorithm == AsymmetricCryptography.RSA.self else { return algorithm.canBeUsedForSSHAuth }
         guard let key = try? openSSLKey(), let exponent = try? key.rsaPublicComponents().publicExponent else {
@@ -30,14 +30,14 @@ public struct PublicKey: Sendable, Hashable, Codable {
 
     /// Creates a public key from DER-encoded SubjectPublicKeyInfo.
     public init(derRepresentation: Data) throws {
-        try self.init(importing: OpenSSLKey(publicKeyDER: derRepresentation))
+        try self.init(importing: KeyMaterial(publicKeyDER: derRepresentation))
     }
 
     /// Parses a PEM `PUBLIC KEY` or a one-line OpenSSH public key (`type base64 [comment]`, without the options an
     /// `authorized_keys` line may start with).
     public init(string: String) throws {
         if string.contains("-----BEGIN") {
-            try self.init(importing: OpenSSLKey(publicKeyPEM: string))
+            try self.init(importing: KeyMaterial(publicKeyPEM: string))
         }
         else {
             try self.init(importing: OpenSSHKeyCodec.decodePublicKey(string))
@@ -66,25 +66,31 @@ public struct PublicKey: Sendable, Hashable, Codable {
     }
 
     /// Wraps a public key read from outside SwiftSFTP, after checking that it is a valid key of a supported type.
-    init(importing key: OpenSSLKey) throws {
+    init(importing key: KeyMaterial) throws {
         let algorithm = try key.algorithm()
-        // OpenSSL's RSA check enforces SP 800-56B, which rejects the small public exponents (such as 3 or 35) that
-        // valid older keys use, so RSA keys are only checked for structure, which importing them already did.
-        if algorithm != AsymmetricCryptography.RSA.self {
-            try key.checkPublicKey()
+        switch key {
+        case let .openSSL(openSSLKey):
+            // OpenSSL's RSA check enforces SP 800-56B, which rejects the small public exponents (such as 3 or 35) that
+            // valid older keys use, so RSA keys are only checked for structure, which importing them already did.
+            if algorithm != AsymmetricCryptography.RSA.self {
+                try openSSLKey.checkPublicKey()
+            }
+        case .mlDSA44Ed25519:
+            // Creating it checked both components.
+            break
         }
         try self.init(key: key, algorithm: algorithm)
     }
 
     /// Wraps the public half of `key`, which is already known to be a valid key of `algorithm`.
-    init(key: OpenSSLKey, algorithm: any AsymmetricAlgorithm.Type) throws {
+    init(key: KeyMaterial, algorithm: any AsymmetricAlgorithm.Type) throws {
         self.algorithm = algorithm
         derRepresentation = try key.publicKeyDER()
     }
 
     /// Encodes the key as text in `format`.
     public func encode(format: PublicKeyFormat) throws -> String {
-        let key = try openSSLKey()
+        let key = try KeyMaterial(publicKeyDER: derRepresentation)
         switch format {
         case .openSSH:
             return try OpenSSHKeyCodec.encodePublicKey(key, algorithm: algorithm)
@@ -93,7 +99,7 @@ public struct PublicKey: Sendable, Hashable, Codable {
         }
     }
 
-    /// A fresh OpenSSL copy of the key, for operations that need one.
+    /// A fresh OpenSSL copy of the key, for operations that need one; composite keys have none.
     func openSSLKey() throws -> OpenSSLKey {
         try OpenSSLKey(publicKeyDER: derRepresentation)
     }

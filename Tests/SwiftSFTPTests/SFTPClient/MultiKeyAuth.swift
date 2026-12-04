@@ -66,6 +66,21 @@ struct SFTPClientMultiKeyAuth {
         try await loginAndClose(user: "weedle", auth: .privateKeys([rsa, p256, p521]))
     }
 
+    @Test("multi-key selects authorized ML-DSA-44/Ed25519 for rattata among distractors")
+    func multiKeyRattataComposite() async throws {
+        guard let composite = try key("mldsa44ed25519-private-openssh-clear"),
+              let ed = try key("ed25519-private-openssh-clear"),
+              let rsa = try key("rsa-private-openssh-clear") else { return }
+
+        try await loginAndClose(user: "rattata", auth: .privateKeys([ed, rsa, composite]))
+        // The same key read back from PKCS#8, which SwiftSFTP encodes as RFC 10073 defines.
+        let fromPKCS8 = try PrivateKey(
+            string: composite.encode(format: .pkcs8, passphrase: TS.keyPassphrase),
+            passphrase: TS.keyPassphrase
+        )
+        try await loginAndClose(user: "rattata", auth: .privateKeys([fromPKCS8]))
+    }
+
     // MARK: - Formats & sources
 
     @Test("multi-key works with keys parsed from strings")

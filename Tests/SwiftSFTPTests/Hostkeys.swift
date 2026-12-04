@@ -4,10 +4,13 @@ import Testing
 
 @Suite("Hostkeys")
 struct Hostkeys {
-    @Test func knownHosts() async throws {
+    /// `nil` takes libssh2's default host key preference; `ssh-mldsa44-ed25519` makes the server use its ML-DSA-44 +
+    /// Ed25519 composite host key, which the default preference ranks last.
+    @Test(arguments: [nil, "ssh-mldsa44-ed25519"])
+    func knownHosts(hostKeyPreference: String?) async throws {
         let firstConnection: TestConnection
         do {
-            firstConnection = try connectToTestServer()
+            firstConnection = try connectToTestServer(hostKeyPreference: hostKeyPreference)
         }
         catch {
             Issue.record("Could not reach: \(error)")
@@ -22,8 +25,12 @@ struct Hostkeys {
         #expect(knownHostsLine.split(separator: " ").count == 3)
         #expect(knownHostsLine.hasPrefix("\(TS.host) "))
         #expect(knownHostsLine.hasSuffix(publicKeyString))
+        if let hostKeyPreference {
+            #expect(SessionMethods(session: firstConnection.session, methodType: .hostKey) == hostKeyPreference)
+            #expect(publicKeyString.hasPrefix("\(hostKeyPreference) "))
+        }
 
-        let secondConnection = try connectToTestServer()
+        let secondConnection = try connectToTestServer(hostKeyPreference: hostKeyPreference)
         defer { secondConnection.close() }
 
         let explicitHosts = try KnownHostInit(session: secondConnection.session)
@@ -106,14 +113,18 @@ struct Hostkeys {
         case "ecdsa-sha2-nistp384": .ecdsa384
         case "ecdsa-sha2-nistp521": .ecdsa521
         case "ssh-ed25519": .ed25519
+        case "ssh-mldsa44-ed25519": .mldsa44Ed25519
         default:
             throw LibSSH2Error.algorithmUnsupported(algorithm)
         }
     }
 
-    private func connectToTestServer() throws -> TestConnection {
+    private func connectToTestServer(hostKeyPreference: String? = nil) throws -> TestConnection {
         let session = try SessionInit()
         do {
+            if let hostKeyPreference {
+                try SessionMethodPreference(session: session, methodType: .hostKey, preferences: hostKeyPreference)
+            }
             let socket = try SessionHandshakeTCP(session: session, host: TS.hostname, port: TS.port)
             return .init(session: session, socket: socket)
         }
