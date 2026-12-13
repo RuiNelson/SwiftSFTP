@@ -53,7 +53,7 @@ SwiftSFTP/SwiftSMB skills; only `Project Conventions` differs between them.
   `python3 Scripts/update-openssl-manifest.py --check`, and
   `bash Tests/Packaging/CryptoIsolation/check-header-isolation.sh`. Confirm the OpenSSL pin is a stable release:
   `PRE_RELEASE_TAG` in `Vendor/SwiftSFTP-OpenSSL/Vendor/openssl/VERSION.dat` must be empty.
-- Version snippets: `README.md` and `Documentation/`.
+- Version snippets: `README.md` and the DocC articles (`Sources/*/*.docc`).
 
 ## Release Notes Format
 

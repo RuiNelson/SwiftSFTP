@@ -323,6 +323,12 @@ let swiftSFTPAVFoundationTestsTarget = Target.testTarget(
 // SwiftSFTPEXIFKit module is empty.
 let exifKitTrait = "EXIFKit"
 
+// The DocC plugin is a dependency only when SWIFTSFTP_DOCS is set (build-docs.sh and the documentation workflow set
+// it), so packages that depend on SwiftSFTP never resolve or fetch it.
+let docsDependencies: [Package.Dependency] = Context.environment["SWIFTSFTP_DOCS"] == nil
+    ? []
+    : [.package(url: "https://github.com/swiftlang/swift-docc-plugin.git", from: "1.4.0")]
+
 let swiftSFTPEXIFKitTarget = Target.target(
     name: "SwiftSFTPEXIFKit",
     dependencies: [
@@ -393,7 +399,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/RuiNelson/PathWorks.git", .upToNextMajor(from: "2.1.0")),
         .package(url: "https://github.com/RuiNelson/EXIFKit.git", .upToNextMajor(from: "0.4.0")),
-    ],
+    ] + docsDependencies,
     targets: [
         opensslTarget,
         zlibTarget,

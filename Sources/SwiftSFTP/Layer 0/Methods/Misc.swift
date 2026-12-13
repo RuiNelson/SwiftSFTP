@@ -4,7 +4,7 @@ import libssh2
 ///
 /// This typically initializes the crypto library. The underlying
 /// `libssh2_init` is not thread-safe; this wrapper serializes it through
-/// ``SynchronousExecution`` so ``SSHInit(noCrypto:)`` can be called safely from
+/// `SynchronousExecution` so ``SSHInit(noCrypto:)`` can be called safely from
 /// multiple threads or tasks.
 ///
 /// Each call invokes `libssh2_init` and increments a wrapper reference count. libssh2 maintains its own init counter as
@@ -24,7 +24,7 @@ public func SSHInit(noCrypto: Bool = false) throws {
 
 /// Releases global libssh2 state and frees all internal memory.
 ///
-/// The underlying `libssh2_exit` is not thread-safe; this wrapper serializes it through ``SynchronousExecution``. Each
+/// The underlying `libssh2_exit` is not thread-safe; this wrapper serializes it through `SynchronousExecution`. Each
 /// call decrements the wrapper reference count (without going below zero). When the count reaches zero,
 /// `libssh2_exit` is invoked. If libssh2 was already deinitialized at the C
 /// level, that call is a no-op.

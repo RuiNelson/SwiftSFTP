@@ -162,7 +162,7 @@ public extension SFTPFileProtocol {
     ///
     /// If `append` is `false` (the default), the local destination must not already exist and is created before data is
     /// written. If `append` is `true`, the local destination must already exist and the downloaded data is appended to
-    /// its end. Transfer starts at this handle's current ``position``. While the next chunk is being read from the
+    /// its end. Transfer starts at this handle's current ``offset``. While the next chunk is being read from the
     /// network, the previous chunk is written to disk concurrently; `continuation` is invoked as each chunk arrives
     /// from the network, and every received chunk is flushed to disk before the method returns or throws. Returning
     /// `false` from `continuation` cancels the transfer after the current chunk is written.
@@ -263,7 +263,7 @@ public extension SFTPFileProtocol {
 
     /// Reads data from another SFTP file handle into this handle.
     ///
-    /// Transfer starts at `source`'s current ``position`` and writes into this handle at its current ``position``.
+    /// Transfer starts at `source`'s current ``offset`` and writes into this handle at its current ``offset``.
     /// Returning `false` from `continuation` cancels the transfer after the current chunk is written. Cancelling the
     /// calling task stops the transfer promptly and throws `CancellationError`.
     ///
@@ -293,8 +293,8 @@ public extension SFTPFileProtocol {
 
     /// Writes data from this SFTP file handle into another handle.
     ///
-    /// Transfer starts at this handle's current ``position`` and writes into `destination` at its current
-    /// ``position``. Returning `false` from `continuation` cancels the transfer after the current chunk is written.
+    /// Transfer starts at this handle's current ``offset`` and writes into `destination` at its current
+    /// ``offset``. Returning `false` from `continuation` cancels the transfer after the current chunk is written.
     /// Cancelling the calling task stops the transfer promptly and throws `CancellationError`.
     ///
     /// - Parameters:

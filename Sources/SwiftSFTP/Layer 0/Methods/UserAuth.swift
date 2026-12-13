@@ -203,7 +203,7 @@ public func UserAuthAuthenticated(session: LibSSH2Session) -> Bool {
 ///   - password: Password for `username`.
 ///   - changeHandler: Optional callback invoked when the server reports the password has expired. The handler must
 /// return the new password; when `nil` is passed and the server requires a change, authentication fails with
-/// ``LibSSH2Error/passwordExpired``.
+/// ``LibSSH2Error/passwordExpired(_:)``.
 /// - Throws: ``LibSSH2Error`` on failure (allocation, socket send, password expired, authentication failed, or `EAGAIN`
 /// for non-blocking sessions).
 public func UserAuthPassword(

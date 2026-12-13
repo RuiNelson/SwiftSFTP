@@ -117,7 +117,7 @@ public func KnownHostAdd(
 /// Checks a host key against a known-hosts collection.
 ///
 /// The match is performed against the plain host name without a port qualifier. To check against a specific port, use
-/// ``KnownHostCheckPort(hosts:host:port:key:typeMask:)``.
+/// ``KnownHostCheckPort(hosts:host:port:key:typeMask:)-(_,_,_,String,_)``.
 ///
 /// `typeMask` describes the host name format, key encoding, and key algorithm.
 ///
@@ -206,9 +206,9 @@ public func KnownHostCheckPort(
 
 /// Checks a raw binary host key and port against a known-hosts collection.
 ///
-/// Use this overload with the raw key bytes returned by ``SessionHostKey(session:)``; include ``rawKey`` in
-/// `typeMask`. `port` is the port number the host is reached on, or a negative value to check the generic host without
-/// a port qualifier.
+/// Use this overload with the raw key bytes returned by ``SessionHostKey(session:)``; include
+/// ``LibSSH2KnownHostTypeMask/rawKey`` in `typeMask`. `port` is the port number the host is reached on, or a negative
+/// value to check the generic host without a port qualifier.
 ///
 /// - Parameters:
 ///   - hosts: The collection to check against.
@@ -253,7 +253,7 @@ public func KnownHostCheckPort(
 ///
 /// The entry pointer must come from a previous call to
 /// ``KnownHostCheck(hosts:host:key:typeMask:)``,
-/// ``KnownHostCheckPort(hosts:host:port:key:typeMask:)``,
+/// ``KnownHostCheckPort(hosts:host:port:key:typeMask:)-(_,_,_,String,_)``,
 /// ``KnownHostAdd(hosts:host:salt:key:typeMask:)``, or
 /// ``KnownHostGet(hosts:previous:)``.
 ///
@@ -277,7 +277,7 @@ public func KnownHostFree(hosts: LibSSH2KnownHosts) {
 /// - Parameters:
 ///   - hosts: The collection to append the parsed entry to.
 ///   - line: One line from a known-hosts file.
-///   - format: The file format (``.openSSH`` is the only supported format).
+///   - format: The file format (``LibSSH2KnownHostFileFormat/openSSH`` is the only supported format).
 /// - Throws: ``LibSSH2Error`` if the underlying `libssh2_knownhost_readline` call fails.
 public func KnownHostReadLine(
     hosts: LibSSH2KnownHosts,
@@ -297,7 +297,7 @@ public func KnownHostReadLine(
 /// - Parameters:
 ///   - hosts: The collection to append the parsed entries to.
 ///   - filename: Path to the known-hosts file to read.
-///   - format: The file format (``.openSSH`` is the only supported format).
+///   - format: The file format (``LibSSH2KnownHostFileFormat/openSSH`` is the only supported format).
 /// - Returns: The number of entries parsed from the file.
 /// - Throws: ``LibSSH2Error`` if the underlying `libssh2_knownhost_readfile` call fails.
 public func KnownHostReadFile(
@@ -323,7 +323,7 @@ public func KnownHostReadFile(
 ///   - hosts: The collection that owns the entry.
 ///   - rawKnownHost: The entry to serialize.
 ///   - maximumLength: Size of the output buffer in bytes.
-///   - format: The file format (``.openSSH`` is the only supported format).
+///   - format: The file format (``LibSSH2KnownHostFileFormat/openSSH`` is the only supported format).
 /// - Returns: The serialized line, excluding the trailing NUL.
 /// - Throws: ``LibSSH2Error`` with ``LibSSH2Error/bufferTooSmall(_:)`` when the buffer is too small, or any other
 /// ``LibSSH2Error`` raised by the underlying call.
@@ -355,7 +355,7 @@ public func KnownHostWriteLine(
 /// - Parameters:
 ///   - hosts: The collection to write.
 ///   - filename: Path of the file to create.
-///   - format: The file format (``.openSSH`` is the only supported format).
+///   - format: The file format (``LibSSH2KnownHostFileFormat/openSSH`` is the only supported format).
 /// - Throws: ``LibSSH2Error`` if the underlying `libssh2_knownhost_writefile` call fails.
 public func KnownHostWriteFile(
     hosts: LibSSH2KnownHosts,

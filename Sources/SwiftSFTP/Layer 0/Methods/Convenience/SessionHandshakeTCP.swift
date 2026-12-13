@@ -47,7 +47,7 @@ public func ShutdownSocket(_ socket: SwiftSFTPSocket) throws {
     #endif
 }
 
-/// Closes a socket descriptor returned by ``SessionHandshakeTCP(session:host:port:)``.
+/// Closes a socket descriptor returned by ``SessionHandshakeTCP(session:host:port:noDelay:)``.
 public func CloseSocket(_ socket: SwiftSFTPSocket) throws {
     #if os(Windows)
         guard closesocket(socket) == 0 else {

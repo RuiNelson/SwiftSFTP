@@ -63,8 +63,8 @@ public extension SFTPFileProtocol {
     /// move back happen without letting another call on the client run in between. On any other file, `pwrite` sets
     /// ``offset``, calls ``write(_:)`` and sets it back: another task using the same file can see the position move.
     ///
-    /// A file opened with ``OpenFlags/append`` leaves the server to decide where the bytes land, whatever `fileOffset`
-    /// says; OpenSSH puts them at the end of the file, as POSIX `pwrite` does on Linux.
+    /// A file opened with ``LibSSH2SFTPFileOpenFlags/append`` leaves the server to decide where the bytes land,
+    /// whatever `fileOffset` says; OpenSSH puts them at the end of the file, as POSIX `pwrite` does on Linux.
     ///
     /// A cancelled or failed `pwrite` leaves whatever requests it already sent on their way to the remote file, so part
     /// of `data` may land; ``offset`` stays where it was. When a half-sent packet keeps the handle from moving back, as

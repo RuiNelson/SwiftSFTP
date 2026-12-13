@@ -10,7 +10,7 @@
 [![Release](https://img.shields.io/github/v/release/RuiNelson/SwiftSFTP)](https://github.com/RuiNelson/SwiftSFTP/releases)
 [![CI](https://github.com/RuiNelson/SwiftSFTP/actions/workflows/ci.yml/badge.svg)](https://github.com/RuiNelson/SwiftSFTP/actions/workflows/ci.yml)
 
-![SwiftSFTP Banner](Documentation/banner.svg)
+![SwiftSFTP Banner](Sources/SwiftSFTP/SwiftSFTP.docc/Resources/banner.svg)
 
 SwiftSFTP is a modern, ergonomic Swift Package Manager library that wraps `libssh2` and `OpenSSL`. It provides a high-level `async/await` API for seamless SFTP file transfers and SSH-based interactions, while also exposing the underlying C APIs for advanced use cases.
 
@@ -21,13 +21,13 @@ Whether you need to quickly upload files, manage a remote filesystem, or build a
 - **Ergonomic API**: High-level abstractions over SFTP and SSH functionalities using modern Swift concurrency (`async/await`).
 - **Solid Base**: Built on top of `libssh2` and OpenSSL, compiled from pinned C sources by SwiftPM on every supported platform.
 - **Fast**: Outperforms other Swift SFTP clients — 5.0× upload and 2.9× download over one connection, keeping up to 2 MiB in flight per connection; a swarm spreads large transfers over several connections when a link has headroom; see [Benchmarks](#benchmarks).
-- **Resumable Transfers**: `upload` / `download` continue an interrupted transfer with `resume: true`. An `SFTPClient` writes the destination directly and appends what it is missing; a swarm sends a file above its `smallFileThreshold` (10 MiB by default) in stripes into a temporary file, renamed into place once complete, which the next call continues where it stopped; see [Uploading and Downloading](Documentation/UserGuide.md#uploading-and-downloading).
-- **Connection Swarms**: `SFTPSwarm` keeps several connections to one server open and uses them as one client: each operation goes to a free connection, large transfers are split into stripes across all of them, broken connections are replaced, and auto-tune finds the number of connections that is fastest; see [Swarms of Connections](Documentation/UserGuide.md#swarms-of-connections).
-- **Block-Level Cache (optional)**: Keeps what a client reads from the server so that reading it again costs nothing: attach a `ReferenceCache` in two lines, choose the memory budget, replace the storage backend, or plug in a custom cache; see [Block-Level Cache](Documentation/BlockLevelCache.md).
-- **Shell Agent**: Server-side copy, move, concatenation, hash, archive, download, nanosecond-resolution `stat` and related work over a persistent shell on the same session, without hauling the payload over the network; see [Shell Agent](Documentation/ShellAgent.md).
+- **Resumable Transfers**: `upload` / `download` continue an interrupted transfer with `resume: true`. An `SFTPClient` writes the destination directly and appends what it is missing; a swarm sends a file above its `smallFileThreshold` (10 MiB by default) in stripes into a temporary file, renamed into place once complete, which the next call continues where it stopped; see [Uploading and Downloading](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/uploadsanddownloads).
+- **Connection Swarms**: `SFTPSwarm` keeps several connections to one server open and uses them as one client: each operation goes to a free connection, large transfers are split into stripes across all of them, broken connections are replaced, and auto-tune finds the number of connections that is fastest; see [Swarms of Connections](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/swarms).
+- **Block-Level Cache (optional)**: Keeps what a client reads from the server so that reading it again costs nothing: attach a `ReferenceCache` in two lines, choose the memory budget, replace the storage backend, or plug in a custom cache; see [Block-Level Cache](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/blocklevelcache).
+- **Shell Agent**: Server-side copy, move, concatenation, hash, archive, download, nanosecond-resolution `stat` and related work over a persistent shell on the same session, without hauling the payload over the network; see [Shell Agent](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/shellagent).
 - **AVFoundation Playback**: The optional `SwiftSFTPAVFoundation` product streams remote media into `AVPlayer` over one connection or a swarm, with seeking, parallel reads and read-ahead; see [AVFoundation Playback](#avfoundation-playback).
 - **EXIF Metadata**: The optional `SwiftSFTPEXIFKit` product reads, edits and removes the EXIF of remote images with [EXIFKit](https://github.com/RuiNelson/EXIFKit), reading only the byte ranges that hold metadata; see [EXIF Metadata](#exif-metadata).
-- **Cryptographic Utilities**: OpenSSL helpers to validate user keys and `known_hosts` host keys, plus key generation and conversion for Ed25519, Ed448, ECDSA, RSA, ML-DSA, SLH-DSA and the post-quantum ML-DSA-44 + Ed25519 composite (`ssh-mldsa44-ed25519`), which also authenticates as a user and host key; see [Cryptographic Utilities](Documentation/CryptographicUtils.md).
+- **Cryptographic Utilities**: OpenSSL helpers to validate user keys and `known_hosts` host keys, plus key generation and conversion for Ed25519, Ed448, ECDSA, RSA, ML-DSA, SLH-DSA and the post-quantum ML-DSA-44 + Ed25519 composite (`ssh-mldsa44-ed25519`), which also authenticates as a user and host key; see [Cryptographic Utilities](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/cryptographicutilities).
 - **Low-Level Access**: Fully exposed `libssh2` wrappers (Layer 0), allowing users to expand functionality or perform other non-SFTP related SSH tasks.
 
 ## Cookbook
@@ -101,52 +101,28 @@ support it. Check `myClient.compression` for the negotiated algorithms.
 Closing is optional for clients, files, and shell agents: release one and it closes itself, reporting any failure to the
 client's `deinitErrorHandler`. Using one after `close()` is a bug in the calling code, so debug
 builds stop there with an assertion failure, and release builds throw `MisuseError`. See
-[Closing and releasing](Documentation/UserGuide.md#closing-and-releasing) and
-[Errors, misuse, and impossible values](Documentation/UserGuide.md#errors-misuse-and-impossible-values).
+[Closing and releasing](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/connections#Closing-and-Releasing) and
+[Errors, misuse, and impossible values](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/errorhandling#Errors-misuse-and-impossible-values).
 
-For complete details, see:
+The full documentation, with guides and the API reference, is at
+[ruinelson.github.io/SwiftSFTP](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp). The guides:
 
-- [User's Guide](Documentation/UserGuide.md) — connections, transfers, and filesystem operations:
-  - [Connecting to a Server](Documentation/UserGuide.md#connecting-to-a-server)
-  - [Closing and Releasing](Documentation/UserGuide.md#closing-and-releasing)
-  - [Authentication](Documentation/UserGuide.md#authentication)
-  - [Host Key Verification](Documentation/UserGuide.md#host-key-verification)
-  - [Navigating the Remote Filesystem](Documentation/UserGuide.md#navigating-the-remote-filesystem)
-  - [Working with Files](Documentation/UserGuide.md#working-with-files)
-  - [Uploading and Downloading](Documentation/UserGuide.md#uploading-and-downloading)
-  - [Swarms of Connections](Documentation/UserGuide.md#swarms-of-connections)
-  - [Copying, Renaming, and Deleting](Documentation/UserGuide.md#copying-renaming-and-deleting)
-  - [Symlinks](Documentation/UserGuide.md#symlinks)
-  - [Filesystem Statistics](Documentation/UserGuide.md#filesystem-statistics)
-  - [Keeping the Connection Alive](Documentation/UserGuide.md#keeping-the-connection-alive)
-  - [Validating SSH Keys](Documentation/UserGuide.md#validating-ssh-keys-offline)
-  - [Error Handling](Documentation/UserGuide.md#error-handling)
-
-- [Shell Agent](Documentation/ShellAgent.md) — server-side operations:
-  - [Obtaining an agent](Documentation/ShellAgent.md#obtaining-an-agent)
-  - [Shell types](Documentation/ShellAgent.md#shell-types)
-  - [Server-side copy](Documentation/ShellAgent.md#server-side-copy)
-  - [Create archives](Documentation/ShellAgent.md#create-archives)
-  - [Download a URL onto the server](Documentation/ShellAgent.md#download-a-url-onto-the-server)
-  - [Calculating a remote hash](Documentation/ShellAgent.md#calculating-a-remote-hash)
-  - [Reading file metadata (`stat`)](Documentation/ShellAgent.md#reading-file-metadata-stat)
-  - [Paths on Windows](Documentation/ShellAgent.md#paths-on-windows)
-
-- [Block-Level Cache](Documentation/BlockLevelCache.md) — caching what a client reads:
-  - [Getting started](Documentation/BlockLevelCache.md#getting-started)
-  - [How the cache APIs are organized](Documentation/BlockLevelCache.md#how-the-cache-apis-are-organized)
-  - [A custom storage backend for `ReferenceCache`](Documentation/BlockLevelCache.md#a-custom-storage-backend-for-referencecache)
-  - [A custom cache](Documentation/BlockLevelCache.md#a-custom-cache)
-
-- [Integrations](Documentation/Integrations.md) — optional products for other libraries:
-  - [AVFoundation Playback](Documentation/Integrations.md#avfoundation-playback)
-  - [EXIF Metadata](Documentation/Integrations.md#exif-metadata)
-
-- [Cryptographic Utilities](Documentation/CryptographicUtils.md) — offline validation and key management:
-  - [Generating Key Pairs](Documentation/CryptographicUtils.md#generating-key-pairs)
-  - [Deriving Public Keys from Private Keys](Documentation/CryptographicUtils.md#deriving-public-keys-from-private-keys)
-  - [Validating Existing Key Pairs](Documentation/CryptographicUtils.md#validating-existing-key-pairs)
-  - [Validating Host Key Entries](Documentation/CryptographicUtils.md#validating-host-key-entries)
+- [Getting Started](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/gettingstarted) — adding the package, and a first connection.
+- [Connections](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/connections) — every option, timeouts, compression, ciphers, closing, and keepalive.
+- [Authentication and Host Keys](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/authentication) — passwords, private keys, and verifying the server.
+- [Managing Remote Files](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/filemanagement) — listing, attributes, renaming, deleting, and symlinks.
+- [Working with File Handles](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/filehandles) — reading and writing at any offset, read-ahead and write-ahead.
+- [Uploading and Downloading](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/uploadsanddownloads) — progress, cancellation, resuming, and verifying.
+- [Swarms of Connections](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/swarms) — several connections used as one client, and striped transfers.
+- [Shell Agent](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/shellagent) — server-side copy, move, archives, hashes, and `stat`.
+- [Block-Level Cache](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/blocklevelcache) — caching what a client reads.
+- [Cryptographic Utilities](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/cryptographicutilities) — generating, converting, and validating keys.
+- [Error Handling](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/errorhandling) — what each error means, and how to react to it.
+- [The libssh2 Layer](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/lowlevelapi) — calling libssh2 directly.
+- [Migrating from SwiftSFTP 3.24 to 4.0](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/migratingto4)
+- [Playing Media](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftpavfoundation/playingmedia) and
+  [Reading and Editing Image Metadata](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftpexifkit/readingandeditingimagemetadata) — the optional
+  integrations.
 
 ## AVFoundation Playback
 
@@ -177,7 +153,7 @@ Playback and seeking never create a local copy. Releasing an asset or its player
 closes its file handles. The caller still owns the client or swarm: keep it open until playback ends, since closing it
 under a playing asset is a misuse. The media type is inferred from the filename; pass `contentType: .mpeg4Movie` for an
 extensionless MP4. The adapter is unavailable on watchOS, Linux, and Android. See
-[Integrations](Documentation/Integrations.md#avfoundation-playback) for read-ahead, lifetime, and error handling
+[Integrations](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftpavfoundation/playingmedia) for read-ahead, lifetime, and error handling
 details.
 
 The [sample app](SampleApp/README.md) includes a SwiftUI player for macOS, iOS, and visionOS, using this checkout's
@@ -208,7 +184,7 @@ try await client.removeImageMetadata(path: "/Photos/IMG_0001.HEIC", to: "/Shared
 
 The same operations exist on `SFTPFileProtocol` for handles you open yourself.
 The product builds on every platform SwiftSFTP supports, including Linux and Android. See
-[Integrations](Documentation/Integrations.md#exif-metadata) for editing, read options, lifetime, and errors.
+[Integrations](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftpexifkit/readingandeditingimagemetadata) for editing, read options, lifetime, and errors.
 
 ## Adding SwiftSFTP to your Project
 
@@ -290,13 +266,13 @@ package (for example, `sudo apt-get install zlib1g-dev` on Debian/Ubuntu). Windo
 so SwiftPM compiles the pinned [zlib](https://github.com/madler/zlib) source (`Vendor/SwiftSFTP-libssh2/Vendor/zlib`, under the zlib license)
 into SwiftSFTP, and Windows consumers need nothing installed.
 Compression is disabled by default per session. Configure it with `compressionPreference` when creating an
-`SFTPClient`; see [SSH compression](Documentation/UserGuide.md#ssh-compression). Layer 0 callers can enable it with
+`SFTPClient`; see [SSH compression](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/connections#SSH-compression). Layer 0 callers can enable it with
 `SessionFlag(session: session, flag: .compress, value: true)` before the SSH handshake.
 
 libssh2 asks for ChaCha20-Poly1305 first, which it computes in portable C. Where OpenSSL builds its assembly (64-bit Arm and
 x86-64 on Apple platforms, Linux and Android), AES-GCM is faster and lighter on the CPU, so the default `cipherPreference`
 asks for `.aes256GCM` there, and for `.chacha20Poly1305` on Windows and on 32-bit Arm and x86; see
-[SSH cipher](Documentation/UserGuide.md#ssh-cipher).
+[SSH cipher](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/connections#SSH-cipher).
 
 OpenSSL preparation and its generated sources are maintained in
 [SwiftSFTP-OpenSSL](https://github.com/RuiNelson/SwiftSFTP-OpenSSL), included here as
@@ -386,9 +362,9 @@ the upload gap is larger than the download gap.
 
 SwiftSFTP keeps a window of requests in flight instead:
 
-- [`writeAhead`](Documentation/UserGuide.md#write-ahead) (2 MiB by default) sends write requests before
+- [`writeAhead`](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/filehandles#Write-ahead) (2 MiB by default) sends write requests before
   earlier writes are acknowledged.
-- [`readAhead`](Documentation/UserGuide.md#read-ahead) (2 MiB by default) requests bytes ahead of the
+- [`readAhead`](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/filehandles#Read-ahead) (2 MiB by default) requests bytes ahead of the
   position being read.
 
 The server works on later requests while earlier replies travel back, so the round trip carries data
@@ -400,7 +376,7 @@ of MiB/s.
 
 ### When more connections help
 
-An [`SFTPSwarm`](Documentation/UserGuide.md#swarms-of-connections) keeps several connections to one server
+An [`SFTPSwarm`](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/swarms) keeps several connections to one server
 open and spreads each large transfer over them in stripes, each connection with its own in-flight window and TCP
 congestion window. One connection's throughput is capped by its window:
 
@@ -441,12 +417,25 @@ swift run --package-path Benchmark -c release swift-sftp-autotune --help
 ```
 
 Use release builds for throughput measurements. See
-[Finding the best number of connections](Documentation/UserGuide.md#finding-the-best-number-of-connections)
+[Finding the best number of connections](https://ruinelson.github.io/SwiftSFTP/documentation/swiftsftp/swarms#Finding-the-best-number-of-connections)
 for the auto-tune API and [the Benchmark README](Benchmark/README.md) for server setup and options.
 
 These figures describe one Wi-Fi network, one server, and one moment in November 2026. Interference,
 round-trip time, server disk speed, SSH cipher, and other traffic all move them, so treat them as a
 demonstration of the mechanism rather than a promise for your deployment.
+
+## Documentation
+
+The documentation is built with DocC from the catalogs in `Sources/*/*.docc`, and published at
+[ruinelson.github.io/SwiftSFTP](https://ruinelson.github.io/SwiftSFTP/) by `.github/workflows/docs.yml`. To build the
+same website locally and read it in a browser:
+
+```bash
+HOSTING_BASE_PATH= ./build-docs.sh .build/docs
+python3 -m http.server 8000 --directory .build/docs
+```
+
+Then open <http://localhost:8000/documentation/swiftsftp/>.
 
 ## License
 

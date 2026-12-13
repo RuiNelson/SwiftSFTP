@@ -34,7 +34,8 @@
         /// EXIFKit plans and validates the whole edit before touching `destination`, then truncates it and writes the
         /// new image from the start, copying every byte of `source` that is not metadata: editing a remote image reads
         /// all of it once. An I/O failure or cancellation can leave a partial image in `destination`. To replace a file
-        /// safely, use ``SFTPClientProtocol/writeImageMetadata(_:path:to:format:options:synchronizesWithFsync:)``.
+        /// safely, use
+        /// ``SwiftSFTP/SFTPClientProtocol/writeImageMetadata(_:path:to:format:options:synchronizesWithFsync:)``.
         ///
         /// - Parameters:
         ///   - metadata: The metadata to write, usually read from `source` and then changed. The handle it was read
@@ -105,8 +106,8 @@
     public extension SFTPFileProtocol {
         /// Reads the metadata of the image in this remote file.
         ///
-        /// The same as ``EXIFKit/read(file:format:options:)`` with this file handle, which the returned structure keeps
-        /// to read its thumbnail later. Close the handle once you no longer need the thumbnail.
+        /// The same as ``EXIFKit/EXIFKit/read(file:format:options:)`` with this file handle, which the returned
+        /// structure keeps to read its thumbnail later. Close the handle once you no longer need the thumbnail.
         ///
         /// - Parameters:
         ///   - format: The image format, or `nil` to detect it from the file's contents.
@@ -123,8 +124,8 @@
 
         /// Writes a copy of the image in this file into `destination`, with its metadata replaced by `metadata`.
         ///
-        /// The same as ``EXIFKit/write(_:from:to:format:options:synchronizesWithFsync:)`` with this file handle as the
-        /// source.
+        /// The same as ``EXIFKit/EXIFKit/write(_:from:to:format:options:synchronizesWithFsync:)`` with this file handle
+        /// as the source.
         ///
         /// - Parameters:
         ///   - metadata: The metadata to write, usually read from this file and then changed.
@@ -153,8 +154,8 @@
 
         /// Writes a copy of the image in this file into `destination`, with its EXIF metadata removed.
         ///
-        /// The same as ``EXIFKit/strip(from:to:format:options:synchronizesWithFsync:)`` with this file handle as the
-        /// source.
+        /// The same as ``EXIFKit/EXIFKit/strip(from:to:format:options:synchronizesWithFsync:)`` with this file handle
+        /// as the source.
         ///
         /// - Parameters:
         ///   - destination: Another file handle, opened for reading and writing, that receives the new image.
@@ -189,9 +190,9 @@
         /// - Parameters:
         ///   - path: The remote path of the image.
         ///   - format: The image format, or `nil` to detect it from the file's contents.
-        ///   - options: Limits and block size for the read; see ``EXIFKit/read(file:format:options:)``.
+        ///   - options: Limits and block size for the read; see ``EXIFKit/EXIFKit/read(file:format:options:)``.
         /// - Returns: The image's metadata.
-        /// - Throws: ``FileTransferErrors``, other SFTP errors, EXIFKit's
+        /// - Throws: `FileTransferErrors`, other SFTP errors, EXIFKit's
         /// `FileAccessError` and parsing errors, or ``SFTPFileHandleForEXIFKitError/sizeUnavailable``.
         func imageMetadata(
             path: String,
@@ -234,8 +235,8 @@
         ///   - options: Limits and block size for reading the image.
         ///   - synchronizesWithFsync: Whether to flush the new image to stable storage before the rename, which needs
         /// the `fsync@openssh.com` extension.
-        /// - Throws: ``FileTransferErrors``, other SFTP errors, including the failure of servers without the POSIX
-        /// rename extension, or EXIFKit's errors, such as for an edit the format cannot hold.
+        /// - Throws: `FileTransferErrors`, other SFTP errors, including the failure of servers without the POSIX rename
+        /// extension, or EXIFKit's errors, such as for an edit the format cannot hold.
         func writeImageMetadata(
             _ metadata: TIFFStructure,
             path: String,
@@ -267,8 +268,8 @@
         ///   - format: The image format, or `nil` to detect it from the file's contents.
         ///   - options: Limits and block size for reading the image.
         ///   - synchronizesWithFsync: Whether to flush the new image to stable storage before the rename.
-        /// - Throws: ``FileTransferErrors``, other SFTP errors, including the failure of servers without the POSIX
-        /// rename extension, or EXIFKit's errors.
+        /// - Throws: `FileTransferErrors`, other SFTP errors, including the failure of servers without the POSIX rename
+        /// extension, or EXIFKit's errors.
         func removeImageMetadata(
             path: String,
             to destinationPath: String? = nil,
