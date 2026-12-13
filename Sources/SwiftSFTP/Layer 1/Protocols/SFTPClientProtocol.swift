@@ -4,7 +4,7 @@ import Foundation
 ///
 /// `SFTPClientProtocol` models an SSH session plus an initialized SFTP subsystem. The initializer connects,
 /// authenticates, and initializes SFTP, so a client that exists is logged in. Use
-/// ``preflightConfigurationCheck(openSocketIn:hostKeyAcceptance:authentication:)`` to validate a configuration without
+/// ``preflightConfigurationCheck(_:hostKeyAcceptance:authentication:)`` to validate a configuration without
 /// connecting.
 ///
 /// Implementations normalize remote path components with PathWorks and map empty input to `"."`. Whitespace in remote
@@ -22,7 +22,7 @@ public protocol SFTPClientProtocol: Identifiable, Sendable, AnyObject {
     /// Creates a client, opens the SSH connection, authenticates, and initializes the SFTP subsystem.
     ///
     /// The initializer first runs the checks of
-    /// ``preflightConfigurationCheck(openSocketIn:hostKeyAcceptance:authentication:)``, then opens the socket,
+    /// ``preflightConfigurationCheck(_:hostKeyAcceptance:authentication:)``, then opens the socket,
     /// performs the SSH handshake, verifies the host key, authenticates, and initializes SFTP under `loginTimeOut`.
     /// `operationsTimeOut` applies to every blocking call after that. When a step fails, the client closes what it
     /// opened before throwing.

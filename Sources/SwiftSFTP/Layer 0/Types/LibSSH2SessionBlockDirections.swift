@@ -1,6 +1,6 @@
 import libssh2
 
-/// I/O directions a non-blocking session is waiting on after ``LibSSH2Error/wouldBlock``.
+/// I/O directions a non-blocking session is waiting on after ``LibSSH2Error/wouldBlock(_:)``.
 public struct LibSSH2SessionBlockDirections: OptionSet, Sendable {
     public let rawValue: Int
 

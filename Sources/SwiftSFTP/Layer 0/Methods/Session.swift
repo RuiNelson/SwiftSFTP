@@ -8,7 +8,7 @@ public typealias LibSSH2SessionCallback = @convention(c) () -> Void
 /// Must be called before any other session calls. By default the standard
 /// `malloc`/`free`/`realloc` allocators are used; the Swift wrapper
 /// invokes the extended initializer with `nil` for all four arguments. The call is serialized through
-/// ``SynchronousExecution`` because the underlying session allocator is not thread-safe at the libssh2 level.
+/// `SynchronousExecution` because the underlying session allocator is not thread-safe at the libssh2 level.
 ///
 /// - Returns: A new ``LibSSH2Session`` instance.
 /// - Throws: ``LibSSH2Error`` with `.nullPointer` if the underlying
@@ -25,7 +25,7 @@ public func SessionInit() throws -> LibSSH2Session {
 /// Returns the list of algorithms supported by the local libssh2 build for a method type.
 ///
 /// To get the full list of compression algorithms, enable compression with
-/// ``SessionFlag(session:flag:value:)`` (``.compress``) before
+/// ``SessionFlag(session:flag:value:)`` (``LibSSH2SessionFlag/compress``) before
 /// calling this; otherwise only `none` is returned.
 ///
 /// - Parameters:
@@ -157,7 +157,7 @@ public func SessionDisconnect(
 ///
 /// Typically called after ``SessionDisconnect(session:reason:description:language:)``. The ``LibSSH2Session`` handle is
 /// no longer usable after a successful return. The call is serialized through
-/// ``SynchronousExecution`` because the underlying session teardown is not
+/// `SynchronousExecution` because the underlying session teardown is not
 /// thread-safe at the libssh2 level.
 ///
 /// - Parameter session: The session to free.
@@ -170,7 +170,7 @@ public func SessionFree(session: LibSSH2Session) throws {
 
 /// Returns a digest of the remote host key, suitable for fingerprinting.
 ///
-/// The returned ``Data`` contains raw binary bytes, not a printable hex string.
+/// The returned `Data` contains raw binary bytes, not a printable hex string.
 ///
 /// - Parameters:
 ///   - session: The session to inspect.

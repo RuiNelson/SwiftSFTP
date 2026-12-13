@@ -1,17 +1,12 @@
-# SwiftSFTP — Block-Level Cache
+# Block-Level Cache
 
-SwiftSFTP can keep what a client reads from the server so that reading it again costs nothing. This guide walks you
-from adding a cache in two lines to replacing parts of it with your own. For the exact contract of each type and
-method, see the symbol documentation in the source.
+Keep what a client reads from the server so that reading it again costs nothing.
 
-## Table of Contents
+## Overview
 
-1. [Getting started](#getting-started)
-2. [How the cache APIs are organized](#how-the-cache-apis-are-organized)
-3. [A custom storage backend for `ReferenceCache`](#a-custom-storage-backend-for-referencecache)
-4. [A custom cache](#a-custom-cache)
-
----
+This article walks you from adding a cache in two lines to replacing parts of it with your own. For the exact
+contract of each type and method, see the symbol documentation of ``SFTPBlockLevelReadCache``, ``ReferenceCache``, and
+``CacheStorage``.
 
 ## Getting started
 
@@ -109,7 +104,7 @@ Line by line:
   cache itself, and use it for nothing else while the cache has it.
 - `trustPolicy: .statOnServer` has the cache stat a file on the server before answering from it, so changes made by
   others are noticed even while the file stays open. `revalidationInterval: 10` repeats that check at most every 10
-  seconds per file. The check goes through the control connection's [shell agent](ShellAgent.md#reading-file-metadata-stat)
+  seconds per file. The check goes through the control connection's [shell agent](doc:ShellAgent#Reading-file-metadata-stat)
   when the host has one, which compares modification times to the nanosecond; otherwise it falls back to SFTP's whole seconds.
 - `metadata: .answer(for: 5, includingMissing: false)` answers stats and directory listings from the cache for up to 5
   seconds, which makes browsing faster. Changes made by others can go unnoticed for that long; changes made through the
@@ -130,15 +125,11 @@ try await control.close()
 Other options, such as hashing files on the server or recognising files reached through symbolic links, are described in the
 documentation of `Configuration` and `TrustPolicy`, with what each one costs and guarantees.
 
----
-
 ## How the cache APIs are organized
 
 The cache is made of two decisions, each behind a protocol, so you can replace one and keep the other:
 
-<p align="center">
-  <img src="block-level-cache-architecture.svg" alt="SFTPClient uses the SFTPBlockLevelReadCache protocol. ReferenceCache conforms to SFTPBlockLevelReadCache and keeps bytes in the CacheStorage protocol. InMemoryCacheStorage conforms to CacheStorage." width="100%" />
-</p>
+![SFTPClient uses the SFTPBlockLevelReadCache protocol. ReferenceCache conforms to SFTPBlockLevelReadCache and keeps bytes in the CacheStorage protocol. InMemoryCacheStorage conforms to CacheStorage.](block-level-cache-architecture)
 
 - **`SFTPClientWithCache`** is how a client takes a cache: `attachCache`, `detachCache`, `hasCacheAttached`.
   `SFTPClient` conforms to it.
@@ -160,8 +151,6 @@ In practice:
 - to change **what** is kept or **when it is trusted**, write an `SFTPBlockLevelReadCache`.
 
 The first is much smaller and much harder to get wrong. Prefer it whenever it is enough.
-
----
 
 ## A custom storage backend for `ReferenceCache`
 
@@ -197,8 +186,6 @@ If you want a cache that survives restarts, that is a policy decision, and it be
 
 Pass your storage to `ReferenceCache` in place of `InMemoryCacheStorage`. Everything else stays the same, including
 sharing one storage among the caches of several servers.
-
----
 
 ## A custom cache
 

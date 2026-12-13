@@ -1,31 +1,16 @@
-# SwiftSFTP — Shell Agent
+# Shell Agent
+
+Copy, move, archive, hash, and inspect files on the server, without sending their bytes over the network.
+
+## Overview
 
 `SSHShellAgent` runs short commands over the same SSH session as your `SFTPClient`, using a **persistent** shell channel
 rather than the SFTP subsystem. Work such as copying a file on the host or hashing a remote path stays on the server, so
 the payload never crosses the network twice.
 
-The agent works on a logged-in `SFTPClient`; for connecting, transfers, and everything else, see the
-[User's Guide](UserGuide.md). The errors it throws are listed under
-[Shell agent errors](UserGuide.md#shell-agent-errors-shellagenterror).
-
-## Table of Contents
-
-1. [How the agent works](#how-the-agent-works)
-2. [Obtaining an agent](#obtaining-an-agent)
-3. [Shell types](#shell-types)
-4. [Server-side copy](#server-side-copy)
-5. [Server-side move](#server-side-move)
-6. [Server-side concat](#server-side-concat)
-7. [Create zero-filled or random files](#create-zero-filled-or-random-files)
-8. [Create archives](#create-archives)
-9. [Extract archives](#extract-archives)
-10. [Download a URL onto the server](#download-a-url-onto-the-server)
-11. [Calculating a remote hash](#calculating-a-remote-hash)
-12. [Reading file metadata (`stat`)](#reading-file-metadata-stat)
-13. [Paths on Windows](#paths-on-windows)
-14. [Requirements and limits](#requirements-and-limits)
-
----
+The agent works on a logged-in `SFTPClient`; for connecting, see <doc:Connections>. The errors it throws are listed
+under
+[Shell agent errors](doc:ErrorHandling#Shell-agent-errors-ShellAgentError).
 
 ## How the agent works
 
@@ -45,8 +30,6 @@ Call `close()` to close the channel now, or release the agent and it closes itse
 as an open `SFTPFile`). Using it after its own `close()` or its client's is a misuse: a debug build stops, and a release
 build throws `MisuseError`. Closing the agent after the parent client is already closed is safe and does nothing.
 
----
-
 ## Obtaining an agent
 
 ```swift
@@ -63,8 +46,6 @@ defer { try? await linuxAgent.close() }
 
 Detection throws `ShellAgentError.couldNotHeuristicallyDetectShellType` when none of the probes succeed.
 
----
-
 ## Shell types
 
 | `ShellType` | Typical hosts | Notes |
@@ -74,8 +55,6 @@ Detection throws `ShellAgentError.couldNotHeuristicallyDetectShellType` when non
 | `.posixCompatible` | FreeBSD and other Unix-like systems | Same command style as Linux where those tools exist |
 | `.windowsPowerShell` | Windows with PowerShell | `Get-FileHash` / `Copy-Item` via `powershell.exe` |
 | `.windowsCommandPrompt` | Windows `cmd.exe` | `certutil` / `copy` |
-
----
 
 ## Server-side copy
 
@@ -93,9 +72,7 @@ try await agent.copy(from: "/data/source.dat", to: "/data/archive/source.dat") {
 ```
 
 Parent directories of `to` are created when the remote tools support it (`mkdir -p` on Unix, `New-Item` / `mkdir` on
-Windows). This is the complement of [`copyClientSide`](UserGuide.md#client-side-remote-copy): no data is streamed through your app.
-
----
+Windows). This is the complement of [`copyClientSide`](doc:UploadsAndDownloads#Client-side-remote-copy): no data is streamed through your app.
 
 ## Server-side move
 
@@ -113,8 +90,6 @@ try await agent.move(from: "/data/source.dat", to: "/mnt/other/source.dat") { pa
 Same path rewriting and parent-directory rules as copy. Prefer `move` over SFTP rename when the source and destination
 may sit on different filesystems — the remote `mv` / `Move-Item` path handles that. Progress behaves like
 `copy`: only when the remote prints parseable completion lines.
-
----
 
 ## Server-side concat
 
@@ -135,8 +110,6 @@ Parent directories of `to` are created when supported. An empty `files` array st
 failure. Under the hood this is `cat … > dest` on Unix, `copy /b` on Windows Command Prompt,
 and a PowerShell stream copy when the agent is in the PowerShell family.
 
----
-
 ## Create zero-filled or random files
 
 Generate a remote file of an exact byte length without uploading payload from the client:
@@ -150,8 +123,6 @@ try await agent.createRandomData(file: "/data/random-64MiB.bin", length: 64 * 10
 ```
 
 `length` is a `FileSize` (`UInt64`); `0` creates an empty file. Parent directories of `file` are created when supported.
-
----
 
 ## Create archives
 
@@ -212,8 +183,6 @@ implementation:
 (`-mxN`). The archive type generally follows the `output` extension (`.7z`, `.zip`, …). Missing 7-Zip on the host throws
 `hostDoesNotSupportOperation`. Common via Homebrew (`p7zip`) on macOS and distro packages on Linux.
 
----
-
 ## Extract archives
 
 Each extract API takes the archive path and a **destination directory**. The agent creates that directory (and parents)
@@ -237,8 +206,6 @@ try await agent.unSevenZip(file: "/data/bundle.7z", to: "/data/from7z")
 
 Empty `file` or `to` throws `invalidArgument`. Missing tooling throws `hostDoesNotSupportOperation` where applicable.
 
----
-
 ## Download a URL onto the server
 
 Fetches with remote **`curl`** (or **`curl.exe`** on Windows so PowerShell does not use the `Invoke-WebRequest` alias).
@@ -259,8 +226,6 @@ try await agent.download(
 
 Uses `curl -fsSL -o …` (fail on HTTP errors, quiet with errors shown, follow redirects). Missing `curl` throws
 `hostDoesNotSupportOperation`.
-
----
 
 ## Calculating a remote hash
 
@@ -288,8 +253,6 @@ Supported algorithms depend on the remote tooling:
 Unsupported combinations throw `ShellAgentError.hostDoesNotSupportOperation`. A non-zero remote exit becomes
 `ShellAgentError.commandFailed(exitCode:stdout:stderr:)`.
 
----
-
 ## Reading file metadata (`stat`)
 
 SFTP attributes carry whole seconds. `stat` runs the host's own `stat` and returns timestamps at the resolution the file
@@ -316,8 +279,6 @@ last digits of a nanosecond timestamp may round. A path that does not exist thro
 `ShellAgentError.commandFailed(exitCode:stdout:stderr:)`, and a `stat` that prints an unknown format (BusyBox, for
 example) throws `ShellAgentError.unexpectedOutput(_:)`.
 
----
-
 ## Paths on Windows
 
 Shell-agent APIs accept the same SFTP path form as the rest of the client (`/C:/Users/alice/file.txt`). On Windows
@@ -335,9 +296,7 @@ try await agent.calculateHash(
 ```
 
 The inverse helper `windowsPathFromSFTP` converts SFTP form back to native Windows paths when you need them outside the
-agent. See [Windows SFTP servers and path notation](UserGuide.md#windows-sftp-servers-and-path-notation).
-
----
+agent. See [Windows SFTP servers and path notation](doc:FileManagement#Windows-SFTP-servers-and-path-notation).
 
 ## Requirements and limits
 

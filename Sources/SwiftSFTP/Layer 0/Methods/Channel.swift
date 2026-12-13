@@ -386,7 +386,7 @@ public func ChannelProcessStartup(channel: LibSSH2Channel, request: String, mess
 ///   - channel: The channel to read from.
 ///   - stream: ``LibSSH2ChannelStream/standard`` for stdout or ``LibSSH2ChannelStream/extended`` for stderr.
 ///   - maximumLength: Maximum number of bytes to read into the buffer.
-/// - Returns: The bytes read. An empty ``Data`` value means no payload was available at this time, not an error.
+/// - Returns: The bytes read. An empty `Data` value means no payload was available at this time, not an error.
 /// - Throws: ``LibSSH2Error`` on failure, including `EAGAIN` for non-blocking sessions and `.channelClosed` if the
 /// channel has been closed.
 public func ChannelRead(

@@ -7,7 +7,7 @@ import PathWorks
 /// The ``fullPath`` property reconstructs the complete path. Type-checking helpers like ``isRegularFile``,
 /// ``isDirectory``, and ``isSymLink`` inspect the POSIX permission bits in ``attributes``.
 ///
-/// ``Set`` extensions provide filtering and sorting shortcuts for working with listing results.
+/// Extensions on `Array` and `Set` provide filtering and sorting shortcuts for working with listing results.
 public struct FileMetadata: Sendable, Codable, Equatable, Hashable {
     /// The base name of the entry (e.g. `"report.txt"`).
     public let fileName: String

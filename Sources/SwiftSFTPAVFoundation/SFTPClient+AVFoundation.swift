@@ -11,7 +11,7 @@
         /// a swarm.
         ///
         /// The file is fetched in pieces of `bufferSize` bytes. A plain client fetches them one at a time. An
-        /// ``SFTPSwarmProtocol`` gets one worker per connection that takes work when the asset is created, each with a
+        /// `SFTPSwarmProtocol` gets one worker per connection that takes work when the asset is created, each with a
         /// read handle opened through the swarm on the first piece it fetches, so the workers spread over the
         /// connections and fetch different pieces in parallel. Every piece reaches AVFoundation as soon as it arrives,
         /// without downloading the whole file or creating a local copy. Nothing is opened before AVFoundation first

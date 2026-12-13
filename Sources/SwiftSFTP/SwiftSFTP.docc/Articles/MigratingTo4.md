@@ -1,5 +1,9 @@
 # Migrating from SwiftSFTP 3.24 to 4.0
 
+Update a program written for SwiftSFTP 3.24 to the API and behaviour of 4.0.
+
+## Overview
+
 SwiftSFTP 4.0 changes how the library reports problems, how objects are released, and how files are transferred over
 several connections. Most programs need only a few mechanical edits; the compiler finds nearly all of them. This guide
 lists every source-breaking change and every change in runtime behaviour, with what to do about each.
@@ -78,7 +82,7 @@ Linux and Windows are unaffected. Raise your own package's or app's deployment t
 ## Replacing `logger` and `trapOnDeInitWithoutClose`
 
 `SFTPClient.init` and the `SFTPClientProtocol` initializer lose both parameters and gain `deinitErrorHandler`. (The
-initializer also replaces `initAndLogin`: see [The initializer logs in](#the-initializer-logs-in).)
+initializer also replaces `initAndLogin`: see [The initializer logs in](doc:MigratingTo4#The-initializer-logs-in).)
 
 **Before (3.24):**
 
@@ -105,7 +109,7 @@ let client = try await SFTPClient(
 
 - If you passed neither parameter, nothing changes at the call site.
 - If you passed `trapOnDeInitWithoutClose:`, delete it. Releasing an object without `close()` is supported now (see
-  [Closing is optional](#closing-is-optional)), so there is nothing left to trap on.
+  [Closing is optional](doc:MigratingTo4#Closing-is-optional)), so there is nothing left to trap on.
 - If you passed `logger:`, delete it, or pass a `deinitErrorHandler` that forwards to your logger. In 3.24 the logger
   received warnings about closing and deinitialization; in 4.0 the only failures with nowhere else to go are those of
   objects closing themselves after being released, and those are what the handler receives.
@@ -121,7 +125,7 @@ a client released without `close()`. That no longer happens.
 ### `multiTune`
 
 `multiTune` is removed altogether, so its `logger:` has nothing to become: see
-[Multi-connection transfers become `SFTPSwarm`](#multi-connection-transfers-become-sftpswarm) for what replaces it.
+[Multi-connection transfers become `SFTPSwarm`](doc:MigratingTo4#Multi-connection-transfers-become-SFTPSwarm) for what replaces it.
 
 ### Layer 0 tracing
 
@@ -149,7 +153,7 @@ threw, besides `SFTPClientInvalidConfig`. When it fails, the client closes what 
 - `initAndLogin(...)` and `login(timeOut:)` are removed.
 - The first parameter loses its `openSocketIn:` label: write `SFTPClient(location, ...)`.
 - `loginTimeOut` (default `10.0`) is new, after `compressionPreference`, and `operationsTimeOut` moves after it.
-  `cipherPreference` is new too (see [Connection and read defaults](#connection-and-read-defaults)), between
+  `cipherPreference` is new too (see [Connection and read defaults](doc:MigratingTo4#Connection-and-read-defaults)), between
   `compressionPreference` and `loginTimeOut`. The parameter order is now `_ openSocketIn`, `hostKeyAcceptance`,
   `authentication`, `compressionPreference`, `cipherPreference`, `loginTimeOut`, `operationsTimeOut`,
   `deinitErrorHandler`.
@@ -272,7 +276,7 @@ The control connection is still yours to close.
 
 The `AlreadyClosed` and `NotLoggedIn` types are removed. Using a client after `close()` is a bug in the calling code,
 and 4.0 treats it as one. A client can no longer exist without being logged in (see
-[The initializer logs in](#the-initializer-logs-in)), so `NotLoggedIn` has no replacement:
+[The initializer logs in](doc:MigratingTo4#The-initializer-logs-in)), so `NotLoggedIn` has no replacement:
 
 - **Debug builds** stop at the misuse with an assertion failure, so you find it where it happens.
 - **Release builds** throw `MisuseError`, so that neither a made-up value nor a step that never ran reaches the caller
@@ -337,7 +341,7 @@ As a result these enum cases are removed, and a `switch` or `catch` naming them 
 - `FileTransferErrors.invalidBufferSize`
 
 `SFTPClientInvalidConfig.invalidPrivateKey` remains, for a private key of a type SSH cannot authenticate with (see
-[Private keys are `PrivateKey` values](#private-keys-are-privatekey-values)).
+[Private keys are `PrivateKey` values](doc:MigratingTo4#Private-keys-are-PrivateKey-values)).
 `ShellAgentError.invalidArgument` remains, but is thrown only for an empty path (to `stat`, and the archive or
 destination of `untar`, `unzip`, `unSevenZip`, and `download`), an empty download URL, and an unknown 7-Zip binary name.
 
@@ -443,7 +447,7 @@ on key text. Parse the key instead: a key that parses is valid, and the error sa
 | the `password:` variants | The `passphrase:` initializers |
 
 `String.isValid_HostKey` stays; `isValid_ShortHandHostKey` is removed (see
-[Host keys are `PublicKey` values or `known_hosts` lines](#host-keys-are-publickey-values-or-known_hosts-lines)).
+[Host keys are `PublicKey` values or `known_hosts` lines](doc:MigratingTo4#Host-keys-are-PublicKey-values-or-known_hosts-lines)).
 
 ## Key algorithms are `AsymmetricAlgorithm` types
 
@@ -546,8 +550,8 @@ Things to watch:
 `SFTPSwarm` takes their place: a set of connections to one server that stay open and are used as one client. It conforms
 to `SFTPClientProtocol`, every operation goes to a free connection, and its `upload` and `download` spread a file larger
 than its `smallFileThreshold` over every connection in stripes. See
-[Swarms of Connections](UserGuide.md#swarms-of-connections) and
-[Transfers over a swarm](UserGuide.md#transfers-over-a-swarm).
+[Swarms of Connections](doc:Swarms) and
+[Transfers over a swarm](doc:Swarms#Transfers-over-a-swarm).
 
 | 3.24 | 4.0 |
 |------|-----|
@@ -648,7 +652,7 @@ methods, so a swarm held as `any SFTPClientProtocol` still transfers as a swarm.
 of `resume`, `bufferSize`, and `permissions`, are overloads in a protocol extension that call the two requirements with
 3.24's defaults: `resume: false`, a `bufferSize` of 8 MiB for an upload and 512 KiB for a download, and the server's
 default permissions. Custom conformers must implement both requirements; see
-[Custom `SFTPClientProtocol` conformers](#custom-sftpclientprotocol-conformers).
+[Custom `SFTPClientProtocol` conformers](doc:MigratingTo4#Custom-SFTPClientProtocol-conformers).
 
 ## AVFoundation methods are `async` and take new labels
 
@@ -716,11 +720,11 @@ Mocks and other types conforming to `SFTPClientProtocol` must:
   defaults, built on the conformer's own `stat`, `createDirectory`, and `openFile`. There is no default implementation
   to fall back on. The shorter overloads, which leave out any of `resume`, `bufferSize`, and `permissions`, remain
   extension methods that call these two (see
-  [`upload` and `download` become protocol requirements](#upload-and-download-become-protocol-requirements)).
+  [`upload` and `download` become protocol requirements](doc:MigratingTo4#upload-and-download-become-protocol-requirements)).
 
 `SFTPFileProtocol` and `SSHShellAgentProtocol` keep their requirements; only their documented errors changed, and the
 sizes in `set(size:owner:date:permissions:)`, `createZeros(file:length:)`, and `createRandomData(file:length:)` are
-`FileSize` (see [File sizes and offsets are `UInt64`](#file-sizes-and-offsets-are-uint64)). `SFTPFileProtocol` also
+`FileSize` (see [File sizes and offsets are `UInt64`](doc:MigratingTo4#File-sizes-and-offsets-are-UInt64)). `SFTPFileProtocol` also
 gains `read()` as a requirement, with a default implementation that reads 2 MiB, so conformers keep compiling. A
 conformer that has a client to ask can implement it to read the client's `readAhead`, as `SFTPFile` does.
 
@@ -771,10 +775,10 @@ depends on the platform: AES-256-GCM where OpenSSL builds its assembly (64-bit A
 and Android), which is faster than libssh2's ChaCha20-Poly1305, and ChaCha20-Poly1305 on Windows and on 32-bit Arm and
 x86. A server that does not offer the preferred cipher still connects with another one. Pass `([], [])` to keep
 libssh2's order. `client.cipher` reports the cipher negotiated in each direction, and `fork()` and a swarm keep the
-preference; see [SSH cipher](UserGuide.md#ssh-cipher).
+preference; see [SSH cipher](doc:Connections#SSH-cipher).
 
 Custom `SFTPClientProtocol` conformers must accept the parameter and implement `cipher` (see
-[Custom `SFTPClientProtocol` conformers](#custom-sftpclientprotocol-conformers)).
+[Custom `SFTPClientProtocol` conformers](doc:MigratingTo4#Custom-SFTPClientProtocol-conformers)).
 
 ### `read()` fills the read-ahead
 
