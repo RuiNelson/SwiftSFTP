@@ -91,6 +91,10 @@ Describe breaking changes and what adopters need to update.
 ```swift
 // New usage
 ```
+
+## Thanks
+
+- @username, for reporting... (#123) and testing...
 ````
 
 ## Notes Style
@@ -103,6 +107,9 @@ Describe breaking changes and what adopters need to update.
 - Omit build-system or packaging changes unless they alter a supported platform, compatibility requirement, dependency,
   installation workflow, or another outcome visible to adopters.
 - Omit empty sections.
+- Credit outside contributors in `Thanks`, always the last section: people who reported an issue, sent a pull request or
+  tested a fix that is in the release. Take the names and what each one did from the issues and pull requests, use their
+  GitHub `@username`, and link the issue or pull request. Leave out the maintainer, bots and AI assistants.
 - Keep bullets concrete and concise.
 - Mention breaking changes in `Migration Guide`; do not bury them under features.
 - Include code examples only when they clarify usage or migration.
