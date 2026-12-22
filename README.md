@@ -194,7 +194,7 @@ Add the following dependency to your `Package.swift` file:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.2.0")
+    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.2.1")
 ]
 ```
 
@@ -218,7 +218,7 @@ For EXIF metadata, enable the `EXIFKit` trait and use `.product(name: "SwiftSFTP
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.2.0", traits: ["EXIFKit"])
+    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.2.1", traits: ["EXIFKit"])
 ]
 ```
 
@@ -232,7 +232,7 @@ MD5-encrypted PEM keys, and the 3DES, Blowfish, RC4 and CAST ciphers.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.2.0", traits: ["LegacyAlgorithms"])
+    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.2.1", traits: ["LegacyAlgorithms"])
 ]
 ```
 

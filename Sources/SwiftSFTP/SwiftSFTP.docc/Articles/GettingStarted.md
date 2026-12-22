@@ -14,7 +14,7 @@ Add SwiftSFTP to your package dependencies:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.2.0"),
+    .package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.2.1"),
 ]
 ```
 
@@ -49,7 +49,7 @@ Two package traits are disabled by default:
   announced that it will remove them, and the trait will stop having an effect then.
 
 ```swift
-.package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.2.0", traits: ["EXIFKit"])
+.package(url: "https://github.com/RuiNelson/SwiftSFTP.git", from: "4.2.1", traits: ["EXIFKit"])
 ```
 
 ### Supported platforms
