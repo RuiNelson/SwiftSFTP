@@ -1,23 +1,20 @@
 name: Documentation
 
-# Builds the DocC documentation of SwiftSFTP, SwiftSFTPAVFoundation and SwiftSFTPEXIFKit as one website. Pushes to main
-# publish it on GitHub Pages, at https://ruinelson.github.io/SwiftSFTP/. Pull requests only build it, with warnings as
-# errors, so a broken link or a symbol that no longer exists is caught before it is merged.
+# Builds the DocC documentation of SwiftSFTP, SwiftSFTPAVFoundation and SwiftSFTPEXIFKit as one website, and publishes
+# it on GitHub Pages, at https://ruinelson.github.io/SwiftSFTP/. It runs when a release is published (not a
+# pre-release), or by hand from the Actions tab, which publishes the branch or tag chosen there. Warnings are errors, so
+# a broken link or a symbol that no longer exists stops it: run ./build-docs.sh .build/docs --warnings-as-errors before
+# releasing.
 #
-# One-time setup: in the repository's Settings > Pages, set "Source" to "GitHub Actions".
+# One-time setup, in the repository's Settings: under Pages, set "Source" to "GitHub Actions"; under Environments >
+# github-pages, allow deployments from the tags "v*", since a release runs on its tag and not on main.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - "Sources/**"
-      - "Package.swift"
-      - "build-docs.sh"
-      - ".github/workflows/docs.yml"
+  release:
+    types: [released]
   workflow_dispatch:
 
 concurrency:
-  group: pages-${{ github.ref }}
+  group: pages
   cancel-in-progress: true
 
 env:
@@ -47,14 +44,12 @@ jobs:
         run: ./build-docs.sh .build/docs --warnings-as-errors
 
       - name: Upload the site
-        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
         with:
           path: .build/docs
 
   deploy:
     name: Publish to GitHub Pages
-    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-24.04
     permissions:

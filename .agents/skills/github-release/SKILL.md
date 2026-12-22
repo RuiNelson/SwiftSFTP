@@ -22,8 +22,8 @@ SwiftSFTP/SwiftSMB skills; only `Project Conventions` differs between them.
    - Major for breaking API or behavior changes.
 3. Draft release notes from the changes since the previous tag. Prefer commit history, merged PRs, changelog entries,
    and user-provided context over guesswork. Follow `Release Notes Format` and `Notes Style`.
-4. Validate release readiness with the format, build and test commands in `Project Conventions`. Report any step that
-   could not run (for example, no Docker test server) instead of skipping it silently.
+4. Validate release readiness with the format, build, test and documentation commands in `Project Conventions`. Report
+   any step that could not run (for example, no Docker test server) instead of skipping it silently.
 5. Prepare the release commit, only when files change.
    - Update the version in the installation snippets (`from: "X.Y.Z"`) in the files listed in `Project Conventions`,
      and keep `README.md` and the guides in sync with public API changes.
@@ -44,6 +44,9 @@ SwiftSFTP/SwiftSMB skills; only `Project Conventions` differs between them.
 - Build: `swift build --scratch-path /private/tmp/SwiftSFTP-NG-test --traits EXIFKit`.
 - Test: `swift test --scratch-path /private/tmp/SwiftSFTP-NG-test --traits EXIFKit`. Integration tests need the Docker
   test server (`Scripts/test-server-up.sh`; see `Documentation/TestServerInfo.md`).
+- Documentation: `./build-docs.sh .build/docs --warnings-as-errors`. Always run it locally before tagging, and fix
+  what it reports: the documentation workflow is slow and runs by itself only once the release is published, so an
+  error found there leaves the website on the previous version.
 - Vendored sources: OpenSSL comes from the pinned `Vendor/SwiftSFTP-OpenSSL` submodule, and libssh2 and zlib from the
   pinned `Vendor/SwiftSFTP-libssh2` submodule (libssh2 from the RuiNelson/libssh2 fork in its `Vendor/libssh2`); keep
   both read-only here. Before releasing, verify the generated sources
