@@ -3,9 +3,6 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_SERVER="$ROOT/TestServer"
-IMAGE_NAME="swiftsftp-testserver"
-CONTAINER_NAME="swiftsftp-testserver"
-HOST_PORT=6922
 
 if [[ ! -d "$TEST_SERVER/KeyPairs" || ! -d "$TEST_SERVER/Fixtures" ]]; then
   echo "Missing TestServer/KeyPairs or TestServer/Fixtures." >&2
@@ -13,15 +10,20 @@ if [[ ! -d "$TEST_SERVER/KeyPairs" || ! -d "$TEST_SERVER/Fixtures" ]]; then
   exit 1
 fi
 
-if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
-  docker rm -f "$CONTAINER_NAME" >/dev/null
-fi
+# Builds the image and starts its container, replacing any existing one. The image and the container share a name.
+start_server() {
+  local name="$1" dockerfile="$2"
+  shift 2
 
-docker build -t "$IMAGE_NAME" "$TEST_SERVER"
+  docker build -t "$name" -f "$dockerfile" "$TEST_SERVER"
+  if docker ps -a --format '{{.Names}}' | grep -qx "$name"; then
+    docker rm -f "$name" >/dev/null
+  fi
+  docker run -d --name "$name" "$@" "$name" >/dev/null
+}
 
-docker run -d \
-  --name "$CONTAINER_NAME" \
-  -p "${HOST_PORT}:22" \
-  "$IMAGE_NAME" >/dev/null
+start_server swiftsftp-testserver "$TEST_SERVER/Dockerfile" -p 6922:22
+start_server swiftsftp-testserver-dropbear "$TEST_SERVER/Dropbear/Dockerfile" -p 6923:22 -p 6924:23
 
-echo "Test server running on port ${HOST_PORT} (container: ${CONTAINER_NAME})"
+echo "OpenSSH test server running on port 6922 (container: swiftsftp-testserver)"
+echo "Dropbear test servers running on ports 6923 and 6924 (container: swiftsftp-testserver-dropbear)"

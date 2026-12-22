@@ -1,6 +1,7 @@
 # Test Server
 
-Docker-based SSH/SFTP server for SwiftSFTP integration tests. Source lives in `TestServer/`; lifecycle scripts are in `Scripts/`.
+Docker-based SSH/SFTP servers for SwiftSFTP integration tests: OpenSSH, which nearly every suite uses, and
+[Dropbear](#dropbear), for requests larger than the channel window. Source lives in `TestServer/`; lifecycle scripts are in `Scripts/`.
 
 ## Quick start
 
@@ -11,14 +12,14 @@ repository, so a fresh checkout is ready to go. From the repository root:
 ./Scripts/test-server-up.sh
 ```
 
-This builds the image (copying the committed keys and fixtures into it) and starts the container, replacing any
-existing one. Stop and remove the container (image is kept):
+This builds both images (copying the committed keys and fixtures into them) and starts their containers, replacing any
+existing ones. Stop and remove the containers (the images are kept):
 
 ```bash
 ./Scripts/test-server-down.sh
 ```
 
-Connect to `localhost` port **6922** (mapped to port 22 inside the container).
+Connect to `localhost` port **6922** for OpenSSH, or ports **6923** and **6924** for Dropbear.
 
 ## Prerequisites
 
@@ -189,15 +190,33 @@ typically do not show it.
 makes deliberate failed logins: `PerSourcePenalties no` and `MaxStartups 512`. Without them, connections are refused
 partway through a run, and the refusal looks like a client bug ("key exchange failure").
 
+## Dropbear
+
+The container `swiftsftp-testserver-dropbear` runs two Dropbear servers, both with OpenSSH's `sftp-server`, since
+Dropbear has none. Users, passwords, keys and home layouts are the same as on the OpenSSH server, except that `rattata`
+can only log in with the password and `TINY.bin` has no extended attribute.
+
+| Host port | Container port | Channel window (`-W`) | Used for |
+| --------- | -------------- | --------------------- | -------- |
+| `6923` | `22` | 6000 bytes | renames of long paths, also right after a large upload |
+| `6924` | `23` | 36 bytes | `statvfs`, `fstatvfs` and `fsync` |
+
+The channel window is how much a client may send before the server lets it send more. libssh2 sends a request larger
+than what is left of it in parts, and must resume it where it stopped. OpenSSH's 2 MiB window hides mistakes there, so
+`SFTPClientShortWrites` runs against these servers. The other suites use only OpenSSH: Dropbear lacks some of what they
+test, and with the 36-byte window even a request with an ordinary path is sent in parts, which libssh2 does not handle
+for every operation (a plain `SSH_FXP_RENAME`, for example).
+
 ## Related scripts and files
 
 | Path | Role |
 | ---- | ---- |
 | `Scripts/generate-test-keys-and-fixtures.sh` | Regenerate the committed `KeyPairs/` and `Fixtures/` |
-| `Scripts/test-server-up.sh` | Build image and start container |
-| `Scripts/test-server-down.sh` | Stop and remove container |
+| `Scripts/test-server-up.sh` | Build the images and start the containers |
+| `Scripts/test-server-down.sh` | Stop and remove the containers |
 | `TestServer/Dockerfile` | Server image |
 | `TestServer/setup-test-server.sh` | Users, keys, home layouts (run at image build) |
 | `TestServer/docker-entrypoint.sh` | Host keys, extended attribute, then `sshd` (run at container start) |
 | `TestServer/sshd_config` | Server configuration |
 | `TestServer/motd` | MOTD text |
+| `TestServer/Dropbear/` | Dropbear image and entrypoint |

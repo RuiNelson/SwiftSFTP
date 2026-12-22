@@ -4,6 +4,10 @@ import Foundation
 class TS {
     static let hostname = "localhost"
     static let port = 6922
+    /// Dropbear with a 6000-byte channel window.
+    static let dropbearPort = 6923
+    /// Dropbear with a 36-byte channel window.
+    static let dropbearTinyWindowPort = 6924
     static let host = "[\(hostname)]:\(port)"
 
     static let password = "pass123"
